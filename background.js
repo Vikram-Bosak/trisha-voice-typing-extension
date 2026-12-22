@@ -34,6 +34,7 @@ const DEFAULTS = {
   voiceStyle: "Speak warmly and naturally in Hindi or English matching the message",
   maxSteps: 16,
   useAgentTabGroup: true,
+  openPanelOnActionClick: false, // Nanobrowser mode: clicking toolbar icon opens Side Panel directly
   safetyMode: "ask",       // Nanobrowser: "ask" (confirm risky) | "auto" (run freely)
   userMemory: "",          // Nanobrowser: personal instructions remembered in every task
   siteRules: [],           // Nanobrowser: [{ domain, action: "allow" | "ask" | "block" }]
@@ -77,6 +78,7 @@ let sessionCopyBuffer = "";
 let sessionCopyTimer = null;
 let agentAwakeUntil = 0;
 let agentAskingQuestion = false;
+let lastActiveWindowId = null;
 let activityState = {
   running: false,
   status: "idle",
@@ -94,22 +96,99 @@ function emitActivity() {
   chrome.runtime.sendMessage({ type: "activity:update", activity: activityState }).catch(() => {});
 }
 
-async function openActivitySidebar() {
-  if (!chrome.sidePanel || !chrome.sidePanel.open) return;
+function syncSidePanelBehavior() {
+  if (!chrome.sidePanel) return;
   try {
-    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-    if (tab && tab.windowId != null) {
-      await chrome.sidePanel.open({ windowId: tab.windowId });
+    if (chrome.sidePanel.setOptions) {
+      chrome.sidePanel.setOptions({ path: "sidepanel.html", enabled: true }).catch(() => {});
+    }
+    if (chrome.sidePanel.setPanelBehavior) {
+      chrome.sidePanel.setPanelBehavior({
+        openPanelOnActionClick: Boolean(settings.openPanelOnActionClick)
+      }).catch(() => {});
     }
   } catch {}
+}
+
+function openActivitySidebarSync(winId) {
+  if (!chrome.sidePanel || !chrome.sidePanel.open) return Promise.resolve({ ok: false, error: "Side Panel API unavailable" });
+  const targetWin = typeof winId === "number" ? winId : lastActiveWindowId;
+  if (typeof targetWin === "number") {
+    return chrome.sidePanel.open({ windowId: targetWin })
+      .then(() => ({ ok: true }))
+      .catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
+  }
+  return chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([tab]) => {
+    if (tab && tab.windowId != null) {
+      lastActiveWindowId = tab.windowId;
+      return chrome.sidePanel.open({ windowId: tab.windowId })
+        .then(() => ({ ok: true }))
+        .catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
+    }
+    return { ok: false, error: "No active Chrome window" };
+  }).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
+}
+
+function mergeVault(baseVault, incomingVault, legacyGeminiKey, legacyLlmProvider, legacyLlmKey, legacyLlmModel, legacyLlmBaseUrl) {
+  const out = {};
+  for (const [k, defVal] of Object.entries(baseVault || {})) {
+    const inc = (incomingVault && incomingVault[k]) || {};
+    out[k] = {
+      apiKey: String(inc.apiKey ?? defVal.apiKey ?? "").trim(),
+      model: String(inc.model || defVal.model || "").trim(),
+      baseUrl: String(inc.baseUrl || defVal.baseUrl || "").trim()
+    };
+  }
+  // Keep Gemini API key synced with Vault so Voice Typing, Gemini TTS, and Agent all share one key!
+  if (!out.gemini.apiKey && legacyGeminiKey) out.gemini.apiKey = String(legacyGeminiKey).trim();
+  const lp = String(legacyLlmProvider || "").toLowerCase();
+  if (lp && lp !== "gemini" && out[lp]) {
+    if (!out[lp].apiKey && legacyLlmKey) out[lp].apiKey = String(legacyLlmKey).trim();
+    if (!out[lp].model && legacyLlmModel) out[lp].model = String(legacyLlmModel).trim();
+    if (!out[lp].baseUrl && legacyLlmBaseUrl) out[lp].baseUrl = String(legacyLlmBaseUrl).trim();
+  }
+  return out;
+}
+
+function getConfiguredProviders(s) {
+  const vault = s.providerVault || {};
+  const map = {};
+  for (const p of ["gemini", "openai", "openrouter", "deepseek", "xai", "groq", "ollama"]) {
+    const entry = vault[p] || {};
+    if (p === "ollama") {
+      map[p] = true;
+    } else if (p === "gemini") {
+      map[p] = Boolean((entry.apiKey || s.geminiApiKey || "").trim());
+    } else {
+      map[p] = Boolean((entry.apiKey || (s.llmProvider === p ? s.llmApiKey : "") || "").trim());
+    }
+  }
+  return map;
+}
+
+async function openActivitySidebar() {
+  return openActivitySidebarSync(lastActiveWindowId);
 }
 
 async function loadSettings() {
   const stored = await chrome.storage.local.get([...Object.keys(DEFAULTS), "lastCopiedText", "clipHistory"]);
   const { lastCopiedText: storedClip, clipHistory: storedHist, ...settingKeys } = stored;
   settings = { ...DEFAULTS, ...settingKeys };
+  settings.providerVault = mergeVault(
+    DEFAULTS.providerVault,
+    settingKeys.providerVault,
+    settings.geminiApiKey,
+    settings.llmProvider,
+    settings.llmApiKey,
+    settings.llmModel,
+    settings.llmBaseUrl
+  );
+  if (!settings.geminiApiKey && settings.providerVault.gemini.apiKey) {
+    settings.geminiApiKey = settings.providerVault.gemini.apiKey;
+  }
   if (typeof storedClip === "string") lastCopiedText = storedClip;
   if (Array.isArray(storedHist)) clipHistory = storedHist;
+  syncSidePanelBehavior();
   updateBadge();
   return settings;
 }
@@ -179,8 +258,38 @@ function scheduleSessionCopy(tabId, chunk, immediate = false) {
 }
 
 async function saveSettings(patch) {
-  settings = { ...settings, ...patch };
-  await chrome.storage.local.set(patch);
+  const next = { ...settings, ...patch };
+  // Keep legacy keys and Multi-Key Vault synced seamlessly
+  const mergedVault = mergeVault(
+    DEFAULTS.providerVault,
+    patch.providerVault || next.providerVault,
+    patch.geminiApiKey !== undefined ? patch.geminiApiKey : next.geminiApiKey,
+    next.llmProvider,
+    patch.llmApiKey !== undefined ? patch.llmApiKey : next.llmApiKey,
+    patch.llmModel !== undefined ? patch.llmModel : next.llmModel,
+    patch.llmBaseUrl !== undefined ? patch.llmBaseUrl : next.llmBaseUrl
+  );
+  if (patch.geminiApiKey !== undefined) {
+    mergedVault.gemini.apiKey = String(patch.geminiApiKey || "").trim();
+  } else if (patch.providerVault && patch.providerVault.gemini && patch.providerVault.gemini.apiKey !== undefined) {
+    next.geminiApiKey = String(patch.providerVault.gemini.apiKey || "").trim();
+  }
+  const lp = String(next.llmProvider || "").toLowerCase();
+  if (lp && lp !== "gemini" && mergedVault[lp]) {
+    if (patch.llmApiKey !== undefined) mergedVault[lp].apiKey = String(patch.llmApiKey || "").trim();
+    else if (patch.providerVault && patch.providerVault[lp] && patch.providerVault[lp].apiKey !== undefined) {
+      next.llmApiKey = String(patch.providerVault[lp].apiKey || "").trim();
+    }
+  }
+  next.providerVault = mergedVault;
+  settings = next;
+  await chrome.storage.local.set({
+    ...patch,
+    geminiApiKey: settings.geminiApiKey,
+    llmApiKey: settings.llmApiKey,
+    providerVault: settings.providerVault
+  });
+  syncSidePanelBehavior();
   updateBadge();
   await syncOffscreen();
   syncGlobalMic();
@@ -288,6 +397,8 @@ async function handleAgentVoiceInput(rawText) {
 }
 
 async function dispatchAgentCommand(command, extraOpts = {}) {
+  // Critical MV3 fix: ALWAYS load persisted settings from storage (service worker may have just woken up!)
+  await loadSettings();
   const vault = settings.providerVault || {};
   const provider = (extraOpts.provider || settings.llmProvider || "gemini").toLowerCase();
   const entry = vault[provider] || {};
@@ -295,16 +406,16 @@ async function dispatchAgentCommand(command, extraOpts = {}) {
   // Read from Multi-Key Vault first, with legacy single-key fallback
   const apiKey = (
     entry.apiKey ||
-    (provider === "gemini" ? settings.geminiApiKey : settings.llmApiKey) ||
+    (provider === "gemini" ? settings.geminiApiKey : (settings.llmProvider === provider ? settings.llmApiKey : "")) ||
     ""
   ).trim();
   const model = (
     extraOpts.model ||
     entry.model ||
-    (provider === "gemini" ? settings.geminiModel : settings.llmModel) ||
+    (provider === "gemini" ? settings.geminiModel : (settings.llmProvider === provider ? settings.llmModel : "")) ||
     (provider === "gemini" ? "auto" : "")
   ).trim();
-  const baseUrl = (entry.baseUrl || settings.llmBaseUrl || "").trim();
+  const baseUrl = (entry.baseUrl || (settings.llmProvider === provider ? settings.llmBaseUrl : "") || "").trim();
 
   const pushPill = (mode, text, detail, extra = {}) => {
     chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([tab]) => {
@@ -315,6 +426,20 @@ async function dispatchAgentCommand(command, extraOpts = {}) {
   };
 
   if (provider !== "ollama" && !apiKey) {
+    const errMsg = `No API key saved for "${provider}". Open Settings (⚙) → Multi-Key Vault, paste your ${provider} API key, and click Save Settings.`;
+    activityState = {
+      running: false,
+      status: "error",
+      command,
+      provider,
+      model: model || "auto",
+      step: 0,
+      maxSteps: settings.maxSteps || 16,
+      steps: [],
+      reply: errMsg,
+      pendingPrompt: null
+    };
+    emitActivity();
     pushPill("warning", `Add ${provider} API key`, "Open Trisha Settings → Multi-Key Vault");
     return;
   }
@@ -659,7 +784,8 @@ function deliverFinalText(text) {
 }
 
 // Track tab / window switches accurately — immediately release mic on ALL inactive tabs!
-chrome.tabs.onActivated.addListener(({ tabId }) => {
+chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
+  if (typeof windowId === "number") lastActiveWindowId = windowId;
   if (focusedTarget && focusedTarget.tabId !== tabId) {
     focusedTarget = null;
     updateBadge();
@@ -685,26 +811,36 @@ chrome.windows.onFocusChanged.addListener((windowId) => {
     notifyFocusToEngines(false);
     // Force every website tab to stop hardware mic immediately when Chrome loses focus
     forceIdleOtherTabs(-1, null);
+  } else if (typeof windowId === "number") {
+    lastActiveWindowId = windowId;
   }
 });
 
-// Keyboard shortcuts
-chrome.commands.onCommand.addListener(async (command) => {
-  await loadSettings();
-  if (command === "switch-mode") {
-    const nextMode = settings.appMode === "agent" ? "typing" : "agent";
-    await saveSettings({ appMode: nextMode });
-    if (nextMode === "agent") {
-      await openActivitySidebar();
-      await openOrFocusGlobalMicTab();
-    }
-  } else if (command === "open-sidebar") {
-    await openActivitySidebar();
-  } else if (command === "toggle-enabled") {
-    await saveSettings({ enabled: !settings.enabled });
-  } else if (command === "toggle-mute") {
-    await saveSettings({ muted: !settings.muted });
+// Keyboard shortcuts — call sidePanel.open() SYNCHRONOUSLY BEFORE any await so Chrome keeps the user gesture!
+chrome.commands.onCommand.addListener((command) => {
+  if (command === "open-sidebar") {
+    openActivitySidebarSync(lastActiveWindowId);
+    return;
   }
+  if (command === "switch-mode") {
+    const willEnterAgent = settings.appMode !== "agent";
+    if (willEnterAgent) openActivitySidebarSync(lastActiveWindowId);
+    loadSettings().then(async () => {
+      const nextMode = settings.appMode === "agent" ? "typing" : "agent";
+      await saveSettings({ appMode: nextMode });
+      if (nextMode === "agent") {
+        await openOrFocusGlobalMicTab();
+      }
+    });
+    return;
+  }
+  loadSettings().then(async () => {
+    if (command === "toggle-enabled") {
+      await saveSettings({ enabled: !settings.enabled });
+    } else if (command === "toggle-mute") {
+      await saveSettings({ muted: !settings.muted });
+    }
+  });
 });
 
 // Runtime messages
@@ -732,14 +868,26 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         lastError,
         lastCopiedText,
         clipHistory,
-        activity: activityState
+        activity: activityState,
+        configuredProviders: getConfiguredProviders(s)
       });
     });
     return true;
   }
 
   if (msg.type === "trisha:openSidebar") {
-    openActivitySidebar().then(() => sendResponse({ ok: true }));
+    openActivitySidebarSync(msg.windowId ?? lastActiveWindowId).then((r) => sendResponse(r));
+    return true;
+  }
+
+  if (msg.type === "trisha:getActiveTabInfo") {
+    agentActiveTab().then((tab) => {
+      sendResponse({
+        ok: Boolean(tab),
+        title: (tab && tab.title) || "",
+        url: (tab && (tab.url || tab.pendingUrl)) || ""
+      });
+    }).catch(() => sendResponse({ ok: false, title: "", url: "" }));
     return true;
   }
 
@@ -803,11 +951,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg.type === "trisha:switchMode") {
     const nextMode = msg.appMode === "agent" ? "agent" : "typing";
-    // Call openActivitySidebar FIRST (synchronously before any await) so Chrome keeps the user gesture!
-    if (nextMode === "agent") {
-      openActivitySidebar();
-    }
-    saveSettings({ appMode: nextMode }).then(async (s) => {
+    loadSettings().then(() => saveSettings({ appMode: nextMode })).then(async (s) => {
       if (nextMode === "agent") {
         await openOrFocusGlobalMicTab();
       } else {
@@ -824,6 +968,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       provider: msg.provider || "",
       model: msg.model || "",
       attachedImage: msg.attachedImage || null
+    }).catch((e) => {
+      activityState.running = false;
+      activityState.status = "error";
+      activityState.reply = String((e && e.message) || e);
+      emitActivity();
     });
     sendResponse({ ok: true });
     return false;
@@ -990,18 +1139,22 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   if (msg.type === "global:final") {
-    if (settings.appMode === "agent") {
-      handleAgentVoiceInput(msg.text);
-    } else {
-      deliverFinalText(msg.text);
-    }
+    loadSettings().then(() => {
+      if (settings.appMode === "agent") {
+        handleAgentVoiceInput(msg.text);
+      } else {
+        deliverFinalText(msg.text);
+      }
+    });
     return false;
   }
 
   if (msg.type === "global:agentHeard") {
-    if (settings.appMode === "agent") {
-      handleAgentVoiceInput(msg.text);
-    }
+    loadSettings().then(() => {
+      if (settings.appMode === "agent") {
+        handleAgentVoiceInput(msg.text);
+      }
+    });
     return false;
   }
 

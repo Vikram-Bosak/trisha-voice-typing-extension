@@ -9,6 +9,10 @@ const modeTyping = document.getElementById("modeTyping");
 const modeAgent = document.getElementById("modeAgent");
 const providerSelect = document.getElementById("providerSelect");
 const safetyToggle = document.getElementById("safetyToggle");
+const keyBanner = document.getElementById("keyBanner");
+const keyBannerText = document.getElementById("keyBannerText");
+const keyBannerBtn = document.getElementById("keyBannerBtn");
+const activeTabLabel = document.getElementById("activeTabLabel");
 const tabLive = document.getElementById("tabLive");
 const tabHistory = document.getElementById("tabHistory");
 const liveView = document.getElementById("liveView");
@@ -67,8 +71,31 @@ let isListening = false;
 let recognition = null;
 let attachedImage = null;
 let latestActivity = null;
+let configuredProviders = {};
 let phase = 0;
 let lastTs = 0;
+
+function updateKeyBanner() {
+  const prov = providerSelect.value || "gemini";
+  const hasKey = prov === "ollama" || Boolean(configuredProviders[prov]);
+  keyBanner.classList.toggle("hidden", hasKey);
+  if (!hasKey) {
+    keyBannerText.textContent = `⚠ Add your ${prov} API key in Settings to run browser actions.`;
+  }
+}
+
+async function refreshActiveTabLabel() {
+  try {
+    const res = await chrome.runtime.sendMessage({ type: "trisha:getActiveTabInfo" });
+    if (res && res.ok) {
+      const label = res.title || res.url || "New Tab";
+      activeTabLabel.textContent = `Target: ${label}`;
+      activeTabLabel.title = res.url || label;
+    } else {
+      activeTabLabel.textContent = "Target: will open a new tab";
+    }
+  } catch {}
+}
 
 function drawOrb(ts) {
   if (!lastTs) lastTs = ts;
@@ -337,26 +364,64 @@ function startVoice() {
       submitCommand(finalText.trim());
     }
   };
-  recognition.onerror = () => stopVoice();
+  recognition.onerror = (ev) => {
+    const err = (ev && ev.error) || "mic error";
+    stopVoice();
+    statusLine.textContent = err === "not-allowed"
+      ? "Allow microphone in Settings (⚙) first"
+      : `Mic error: ${err}`;
+  };
   recognition.onend = () => stopVoice();
-  try { recognition.start(); } catch { stopVoice(); }
+  try { recognition.start(); } catch (e) {
+    stopVoice();
+    statusLine.textContent = `Mic start failed: ${(e && e.message) || e}`;
+  }
 }
 
 async function submitCommand(text) {
   const clean = String(text || "").trim();
   if (!clean) return;
+  const prov = providerSelect.value || "gemini";
   slashMenu.classList.add("hidden");
   cmdInput.value = "";
   const img = attachedImage;
   attachedImage = null;
   attachPreview.classList.add("hidden");
   switchTab("live");
-  await chrome.runtime.sendMessage({
-    type: "trisha:runAgentCommand",
-    text: clean,
-    provider: providerSelect.value,
-    attachedImage: img
+  // Show immediate optimistic feedback so the panel never looks dead!
+  renderActivity({
+    running: true,
+    status: "running",
+    command: clean,
+    provider: prov,
+    model: "starting…",
+    step: 0,
+    maxSteps: 16,
+    steps: [],
+    reply: "",
+    pendingPrompt: null
   });
+  try {
+    await chrome.runtime.sendMessage({
+      type: "trisha:runAgentCommand",
+      text: clean,
+      provider: prov,
+      attachedImage: img
+    });
+  } catch (e) {
+    renderActivity({
+      running: false,
+      status: "error",
+      command: clean,
+      provider: prov,
+      model: "",
+      step: 0,
+      maxSteps: 16,
+      steps: [],
+      reply: `Could not reach background worker: ${(e && e.message) || e}. Reload extension at chrome://extensions.`,
+      pendingPrompt: null
+    });
+  }
 }
 
 // Export current session as Markdown (Nanobrowser feature!)
@@ -392,7 +457,15 @@ modeAgent.addEventListener("click", async () => {
   updateModeUi("agent");
 });
 providerSelect.addEventListener("change", () => {
+  updateKeyBanner();
   chrome.runtime.sendMessage({ type: "trisha:updateSettings", patch: { llmProvider: providerSelect.value } });
+});
+keyBannerBtn.addEventListener("click", () => chrome.runtime.openOptionsPage());
+document.querySelectorAll("[data-quick]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const q = btn.getAttribute("data-quick");
+    if (q) submitCommand(q);
+  });
 });
 safetyToggle.addEventListener("click", () => {
   safetyMode = safetyMode === "ask" ? "auto" : "ask";
@@ -454,7 +527,19 @@ chrome.runtime.sendMessage({ type: "trisha:getState" }).then((res) => {
     language = res.settings.language || "hi-IN";
     renderSafetyBtn();
   }
+  if (res && res.configuredProviders) {
+    configuredProviders = res.configuredProviders;
+  }
+  updateKeyBanner();
   if (res && res.activity) renderActivity(res.activity);
 }).catch(() => {});
+
+if (chrome.tabs && chrome.tabs.onActivated) {
+  chrome.tabs.onActivated.addListener(() => refreshActiveTabLabel());
+  chrome.tabs.onUpdated.addListener((_, info) => {
+    if (info.status === "complete" || info.title) refreshActiveTabLabel();
+  });
+}
+refreshActiveTabLabel();
 
 requestAnimationFrame(drawOrb);

@@ -30,23 +30,23 @@
     <!-- Hero Section -->
     <section class="hero wrap">
       <div class="hero-copy">
-        <span class="pill-badge">Chrome Extension • All-in-One (Nanobrowser + BrowserOS + Trisha) • v3.0.0</span>
+        <span class="pill-badge">Chrome Extension • All-in-One (Nanobrowser + BrowserOS + Trisha) • v3.1.0</span>
         <h1>बोलकर टाइप करें,<br><span class="grad-text">सिर्फ़ जहाँ कर्सर हो।</span></h1>
         <p class="lead">
           <strong>Trisha Voice Typing</strong> हमेशा ऑन रहता है — बिल्कुल Trisha के खूबसूरत ब्लिंक-ब्लिंक ऑर्ब और 28-बार इक्वलाइज़र एनिमेशन के साथ। जैसे ही आप किसी टाइपिंग बॉक्स में क्लिक करते हैं, यह अपने आप सुनना व टाइप करना शुरू कर देता है।
         </p>
         <div class="cta-row">
-          <a class="btn btn-primary" href="./downloads/trisha-voice-typing-extension-v3.0.0.zip" download="trisha-voice-typing-extension-v3.0.0.zip">
+          <a class="btn btn-primary" href="./downloads/trisha-voice-typing-extension-v3.1.0.zip" download="trisha-voice-typing-extension-v3.1.0.zip">
             <svg viewBox="0 0 20 20" fill="currentColor" width="18" height="18" aria-hidden="true">
               <path d="M10 3a1 1 0 0 1 1 1v7.59l2.3-2.3a1 1 0 1 1 1.4 1.42l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 0 1 1.4-1.42l2.3 2.3V4a1 1 0 0 1 1-1ZM4 15a1 1 0 0 1 1-1h10a1 1 0 1 1 0 2H5a1 1 0 0 1-1-1Z"/>
             </svg>
-            Download v3.0.0 (.zip)
+            Download v3.1.0 (.zip)
           </a>
           <a class="btn btn-ghost" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/latest" target="_blank" rel="noopener">
             Latest Release
           </a>
         </div>
-        <p class="meta">File: <code>trisha-voice-typing-extension-v3.0.0.zip</code> • Multi-Key Vault • Ask/Auto • Site Firewall • /Shortcuts • Gemini Voice</p>
+        <p class="meta">File: <code>trisha-voice-typing-extension-v3.1.0.zip</code> • Fixed Side Panel &amp; Voice Control • Multi-Key Vault Sync • Shadow DOM • Gemini Fallback</p>
       </div>
 
       <div class="hero-visual">
@@ -139,7 +139,7 @@
           <span class="step-num">1</span>
           <div>
             <h3>ZIP फ़ाइल डाउनलोड और Unzip करें</h3>
-            <p>ऊपर दिए गए <strong>Download v3.0.0 (.zip)</strong> बटन पर क्लिक करें और फ़ाइल को अपने कंप्यूटर में Extract / Unzip करें।</p>
+            <p>ऊपर दिए गए <strong>Download v3.1.0 (.zip)</strong> बटन पर क्लिक करें और फ़ाइल को अपने कंप्यूटर में Extract / Unzip करें।</p>
           </div>
         </li>
         <li>
@@ -163,7 +163,7 @@
           <span class="step-num">4</span>
           <div>
             <h3>Load unpacked पर क्लिक करें</h3>
-            <p>Unzip किए हुए <code>trisha-voice-typing-extension-v3.0.0</code> फ़ोल्डर को चुनें। बस हो गया — एक्सटेंशन तुरंत चालू हो जाएगा!</p>
+            <p>Unzip किए हुए <code>trisha-voice-typing-extension-v3.1.0</code> फ़ोल्डर को चुनें। बस हो गया — एक्सटेंशन तुरंत चालू हो जाएगा!</p>
           </div>
         </li>
       </ol>
@@ -187,15 +187,28 @@
           <h2>हाल के अपडेट्स (Changelog)</h2>
           <p>हर वर्जन में क्या-क्या नया फीचर जुड़ा और कौन-सी समस्या ठीक हुई — पूरा रिकॉर्ड अलग पेज पर सुरक्षित है।</p>
         </div>
-        <a class="btn btn-ghost cl-all-btn" href="./changelog.html">पूरा Changelog देखें (v1.0.0 – v3.0.0) →</a>
+        <a class="btn btn-ghost cl-all-btn" href="./changelog.html">पूरा Changelog देखें (v1.0.0 – v3.1.0) →</a>
       </div>
 
       <div class="cl-preview-list">
         <article class="cl-card cl-card-latest">
           <div class="cl-head">
             <div class="cl-title-row">
+              <span class="cl-ver">v3.1.0</span>
+              <span class="cl-badge cl-fix">Critical Fix • Latest</span>
+              <span class="cl-date">2026-12-22</span>
+            </div>
+            <a class="cl-link" href="./changelog.html#v3.1.0">Details →</a>
+          </div>
+          <h3>Fixed Voice Browser Control, Side Panel Open, MV3 Key Wake &amp; Shadow DOM</h3>
+          <p><code>engine.js</code> का <code>currentTtsSource</code> ReferenceError फिक्स (अब Switch 2 की हर आवाज़ चलेगी), Popup/Settings से सीधा <code>chrome.sidePanel.open()</code>, MV3 wake पर <code>loadSettings()</code> लोड, Multi-Key Vault लाइव सिंक, YouTube Shadow DOM और Gemini मॉडल फॉलबैक।</p>
+        </article>
+
+        <article class="cl-card">
+          <div class="cl-head">
+            <div class="cl-title-row">
               <span class="cl-ver">v3.0.0</span>
-              <span class="cl-badge cl-major">Major • Latest</span>
+              <span class="cl-badge cl-major">Major</span>
               <span class="cl-date">2026-12-22</span>
             </div>
             <a class="cl-link" href="./changelog.html#v3.0.0">Details →</a>
@@ -229,30 +242,17 @@
           <h3>Chrome Native Live Activity Sidebar (Side Panel)</h3>
           <p>स्टेप-बाय-स्टेप लाइव एक्टिविटी, प्रोग्रेस बार, <code>Alt+Shift+L</code> शॉर्टकट और <code>History &amp; Replay</code> टैब के साथ साइडबार।</p>
         </article>
-
-        <article class="cl-card">
-          <div class="cl-head">
-            <div class="cl-title-row">
-              <span class="cl-ver">v2.2.0</span>
-              <span class="cl-badge cl-feat">Feature</span>
-              <span class="cl-date">2026-12-22</span>
-            </div>
-            <a class="cl-link" href="./changelog.html#v2.2.0">Details →</a>
-          </div>
-          <h3>Multi-Provider LLM + Versioned ZIP Naming</h3>
-          <p>OpenAI-compatible लूप (Gemini, OpenAI, OpenRouter, Groq, Ollama) और ZIP फाइल/फोल्डर नाम में वर्जन नंबर जोड़ने की शुरुआत।</p>
-        </article>
       </div>
     </section>
   </main>
 
   <footer class="footer wrap">
     <div>
-      <strong>Trisha Voice Typing &amp; Browser Agent</strong> • v3.0.0 • All-in-One
+      <strong>Trisha Voice Typing &amp; Browser Agent</strong> • v3.1.0 • All-in-One
     </div>
     <div class="footer-links">
       <a href="./changelog.html">Changelog</a>
-      <a href="./downloads/trisha-voice-typing-extension-v3.0.0.zip" download="trisha-voice-typing-extension-v3.0.0.zip">Download v3.0.0 .zip</a>
+      <a href="./downloads/trisha-voice-typing-extension-v3.1.0.zip" download="trisha-voice-typing-extension-v3.1.0.zip">Download v3.1.0 .zip</a>
       <a href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension" target="_blank" rel="noopener">Source Code</a>
       <a href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/latest" target="_blank" rel="noopener">Releases</a>
     </div>

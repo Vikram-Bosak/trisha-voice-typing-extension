@@ -11,7 +11,7 @@
       <div class="brand">
         <canvas id="orb" width="84" height="84"></canvas>
         <div>
-          <h1>Trisha <span class="ver">v3.0.0</span></h1>
+          <h1>Trisha <span class="ver">v3.1.0</span></h1>
           <p id="statusLine" class="status">Ready</p>
         </div>
       </div>
@@ -41,6 +41,22 @@
       <button id="safetyToggle" class="safety-btn ask" type="button" title="Ask mode confirms risky actions; Auto mode goes ahead">
         🛡️ Ask
       </button>
+    </div>
+
+    <div id="keyBanner" class="key-banner hidden">
+      <span id="keyBannerText">⚠ No API key saved for selected provider.</span>
+      <button id="keyBannerBtn" class="key-banner-btn" type="button">Add Key ⚙</button>
+    </div>
+
+    <div id="activeTabBar" class="active-tab-bar">
+      <span class="tab-dot"></span>
+      <span id="activeTabLabel">Controlling: active tab</span>
+    </div>
+
+    <div class="quick-bar">
+      <button class="quick-chip" type="button" data-quick="Naye tab mein YouTube kholo">▶ YouTube</button>
+      <button class="quick-chip" type="button" data-quick="Is page ko padhkar main points Hindi mein batao">📝 Summarize</button>
+      <button class="quick-chip" type="button" data-quick="Naye tab mein Gmail aur GitHub dono kholo">☀ Morning</button>
     </div>
 
     <div class="tabs">

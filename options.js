@@ -23,9 +23,33 @@ const fields = {
   geminiVoice: document.getElementById("geminiVoice"),
   voiceStyle: document.getElementById("voiceStyle"),
   useAgentTabGroup: document.getElementById("useAgentTabGroup"),
+  openPanelOnActionClick: document.getElementById("openPanelOnActionClick"),
   safetyMode: document.getElementById("safetyMode"),
   userMemory: document.getElementById("userMemory")
 };
+
+const openSidePanelBtn = document.getElementById("openSidePanelBtn");
+const panelOpenStatus = document.getElementById("panelOpenStatus");
+let optWindowId = null;
+if (chrome.windows && chrome.windows.getCurrent) {
+  chrome.windows.getCurrent().then((w) => {
+    if (w && typeof w.id === "number") optWindowId = w.id;
+  }).catch(() => {});
+}
+openSidePanelBtn.addEventListener("click", () => {
+  if (!chrome.sidePanel || !chrome.sidePanel.open || typeof optWindowId !== "number") {
+    panelOpenStatus.textContent = "Try Alt+Shift+L";
+    panelOpenStatus.className = "badge err";
+    return;
+  }
+  chrome.sidePanel.open({ windowId: optWindowId }).then(() => {
+    panelOpenStatus.textContent = "Opened ✓";
+    panelOpenStatus.className = "badge ok";
+  }).catch((e) => {
+    panelOpenStatus.textContent = `Error: ${(e && e.message) || e}`;
+    panelOpenStatus.className = "badge err";
+  });
+});
 
 const vaultContainer = document.getElementById("vaultContainer");
 const fwDomain = document.getElementById("fwDomain");
@@ -54,14 +78,19 @@ function renderVault() {
     row.style.cssText = "display:grid;grid-template-columns:120px 1fr 140px;gap:6px;align-items:center;padding:6px;border-radius:8px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);";
     const lbl = document.createElement("span");
     lbl.style.cssText = "font-size:12px;font-weight:600;color:#e0e7ff;";
-    lbl.textContent = m.name;
+    lbl.textContent = (cur.apiKey || m.id === "ollama") ? `✓ ${m.name}` : m.name;
     const keyInp = document.createElement("input");
     keyInp.type = "password";
     keyInp.placeholder = m.id === "ollama" ? "(optional key)" : `${m.name} API key`;
     keyInp.value = cur.apiKey || "";
     keyInp.style.cssText = "min-width:0;width:100%;padding:6px 8px;font-size:12px;";
     keyInp.addEventListener("input", () => {
-      vaultState[m.id] = { ...(vaultState[m.id] || { baseUrl: m.baseUrl, model: m.model }), apiKey: keyInp.value.trim() };
+      const val = keyInp.value.trim();
+      vaultState[m.id] = { ...(vaultState[m.id] || { baseUrl: m.baseUrl, model: m.model }), apiKey: val };
+      lbl.textContent = (val || m.id === "ollama") ? `✓ ${m.name}` : m.name;
+      // Keep Section 2 Gemini key and Section 4 LLM key synced live!
+      if (m.id === "gemini") fields.geminiApiKey.value = val;
+      if (m.id === fields.llmProvider.value && m.id !== "gemini") fields.llmApiKey.value = val;
     });
     const modInp = document.createElement("input");
     modInp.type = "text";
@@ -123,6 +152,8 @@ const PROVIDER_DEFAULTS = {
   gemini: { baseUrl: "https://generativelanguage.googleapis.com/v1beta", model: "auto" },
   openai: { baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini" },
   openrouter: { baseUrl: "https://openrouter.ai/api/v1", model: "google/gemini-2.5-flash" },
+  deepseek: { baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat" },
+  xai: { baseUrl: "https://api.x.ai/v1", model: "grok-2-latest" },
   groq: { baseUrl: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile" },
   ollama: { baseUrl: "http://localhost:11434/v1", model: "qwen2.5:7b" }
 };
@@ -247,9 +278,17 @@ async function load() {
   fields.geminiVoice.value = s.geminiVoice || "Kore";
   fields.voiceStyle.value = s.voiceStyle || "";
   fields.useAgentTabGroup.checked = s.useAgentTabGroup !== false;
+  fields.openPanelOnActionClick.checked = Boolean(s.openPanelOnActionClick);
   fields.safetyMode.value = s.safetyMode || "ask";
   fields.userMemory.value = s.userMemory || "";
-  vaultState = { ...(s.providerVault || {}) };
+  vaultState = JSON.parse(JSON.stringify(s.providerVault || {}));
+  // Ensure legacy keys show up inside Vault too
+  if (!vaultState.gemini) vaultState.gemini = { apiKey: "", model: "auto", baseUrl: PROVIDER_DEFAULTS.gemini.baseUrl };
+  if (!vaultState.gemini.apiKey && s.geminiApiKey) vaultState.gemini.apiKey = s.geminiApiKey;
+  const lp = s.llmProvider || "gemini";
+  if (lp !== "gemini" && s.llmApiKey) {
+    vaultState[lp] = { ...(vaultState[lp] || PROVIDER_DEFAULTS[lp] || {}), apiKey: s.llmApiKey };
+  }
   siteRulesState = Array.isArray(s.siteRules) ? [...s.siteRules] : [];
   renderVault();
   renderSiteRules();
@@ -448,10 +487,21 @@ grantMicBtn.addEventListener("click", async () => {
   }
 });
 
-// Auto-switch engine dropdown to Gemini when a user pastes an API key
+// Auto-switch engine dropdown to Gemini when a user pastes an API key, AND sync into Vault!
 fields.geminiApiKey.addEventListener("input", () => {
-  if (fields.geminiApiKey.value.trim().length > 10 && fields.engine.value === "webspeech") {
+  const val = fields.geminiApiKey.value.trim();
+  vaultState.gemini = { ...(vaultState.gemini || { baseUrl: PROVIDER_DEFAULTS.gemini.baseUrl, model: "auto" }), apiKey: val };
+  if (val.length > 10 && fields.engine.value === "webspeech") {
     fields.engine.value = "gemini";
+  }
+  renderVault();
+});
+
+fields.llmApiKey.addEventListener("input", () => {
+  const p = fields.llmProvider.value;
+  if (p !== "gemini") {
+    vaultState[p] = { ...(vaultState[p] || PROVIDER_DEFAULTS[p] || {}), apiKey: fields.llmApiKey.value.trim() };
+    renderVault();
   }
 });
 
@@ -492,7 +542,24 @@ testKeyBtn.addEventListener("click", async () => {
 });
 
 saveBtn.addEventListener("click", async () => {
-  const apiKey = fields.geminiApiKey.value.trim();
+  // Bidirectionally sync Gemini & active LLM key into Vault before saving
+  const gemKey = fields.geminiApiKey.value.trim() || (vaultState.gemini && vaultState.gemini.apiKey) || "";
+  vaultState.gemini = {
+    ...(vaultState.gemini || { baseUrl: PROVIDER_DEFAULTS.gemini.baseUrl, model: "auto" }),
+    apiKey: gemKey,
+    model: fields.geminiModel.value.trim() || (vaultState.gemini && vaultState.gemini.model) || "auto"
+  };
+  const lp = fields.llmProvider.value;
+  const activeLlmKey = fields.llmApiKey.value.trim() || (vaultState[lp] && vaultState[lp].apiKey) || "";
+  if (lp !== "gemini") {
+    vaultState[lp] = {
+      ...(vaultState[lp] || PROVIDER_DEFAULTS[lp] || {}),
+      apiKey: activeLlmKey,
+      baseUrl: fields.llmBaseUrl.value.trim() || (vaultState[lp] && vaultState[lp].baseUrl) || (PROVIDER_DEFAULTS[lp] && PROVIDER_DEFAULTS[lp].baseUrl) || "",
+      model: fields.llmModel.value.trim() || (vaultState[lp] && vaultState[lp].model) || (PROVIDER_DEFAULTS[lp] && PROVIDER_DEFAULTS[lp].model) || ""
+    };
+  }
+  const apiKey = gemKey;
   const chosenEngine = fields.engine.value;
   const patch = {
     engine: chosenEngine,
@@ -508,9 +575,9 @@ saveBtn.addEventListener("click", async () => {
     copyMode: fields.copyMode.value,
     ambientLevel: fields.ambientLevel.checked,
     customVocab: fields.customVocab.value.trim(),
-    llmProvider: fields.llmProvider.value,
+    llmProvider: lp,
     llmBaseUrl: fields.llmBaseUrl.value.trim(),
-    llmApiKey: fields.llmApiKey.value.trim(),
+    llmApiKey: lp === "gemini" ? apiKey : activeLlmKey,
     llmModel: fields.llmModel.value.trim(),
     maxSteps: Math.max(3, Math.min(30, Number(fields.maxSteps.value) || 16)),
     confirmRisky: fields.confirmRisky.checked,
@@ -519,17 +586,19 @@ saveBtn.addEventListener("click", async () => {
     geminiVoice: fields.geminiVoice.value || "Kore",
     voiceStyle: fields.voiceStyle.value.trim(),
     useAgentTabGroup: fields.useAgentTabGroup.checked,
+    openPanelOnActionClick: fields.openPanelOnActionClick.checked,
     safetyMode: fields.safetyMode.value,
     userMemory: fields.userMemory.value.trim(),
     providerVault: vaultState,
     siteRules: siteRulesState
   };
   await chrome.runtime.sendMessage({ type: "trisha:updateSettings", patch });
+  renderVault();
   saveMsg.textContent =
-    chosenEngine === "gemini" && !apiKey
-      ? "Saved (add Gemini API key for Gemini mode)"
-      : `Saved ✓ (Engine: ${chosenEngine === "gemini" ? "Gemini" : "Web Speech"})`;
-  setTimeout(() => { saveMsg.textContent = ""; }, 3000);
+    lp !== "ollama" && !(lp === "gemini" ? apiKey : activeLlmKey)
+      ? `Saved (⚠ Add ${lp} API key for browser control)`
+      : `Saved ✓ (Brain: ${lp} | Engine: ${chosenEngine === "gemini" ? "Gemini" : "Web Speech"})`;
+  setTimeout(() => { saveMsg.textContent = ""; }, 3500);
 });
 
 window.addEventListener("beforeunload", stopMicTest);

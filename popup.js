@@ -39,8 +39,47 @@ let globalMicReady = false;
 let lastError = "";
 let activeModels = { liveModel: "", restModel: "" };
 let lastCopiedText = "";
+let configuredProviders = {};
+let currentWindowId = null;
 let tSec = 0;
 let lastTs = 0;
+
+if (chrome.windows && chrome.windows.getCurrent) {
+  chrome.windows.getCurrent().then((w) => {
+    if (w && typeof w.id === "number") currentWindowId = w.id;
+  }).catch(() => {});
+}
+
+// MUST call chrome.sidePanel.open() synchronously inside the click gesture (NOT via background sendMessage!)
+function openSidePanelDirectly() {
+  if (!chrome.sidePanel || !chrome.sidePanel.open) {
+    lastError = "Side Panel API unsupported in this Chrome version.";
+    render();
+    return Promise.resolve(false);
+  }
+  if (typeof currentWindowId !== "number") {
+    lastError = "Click again in a moment (loading window ID)…";
+    render();
+    return chrome.windows.getCurrent().then((w) => {
+      if (w && typeof w.id === "number") {
+        currentWindowId = w.id;
+        return chrome.sidePanel.open({ windowId: currentWindowId }).then(() => true);
+      }
+      return false;
+    }).catch((e) => {
+      lastError = `Side Panel error: ${(e && e.message) || e}`;
+      render();
+      return false;
+    });
+  }
+  return chrome.sidePanel.open({ windowId: currentWindowId })
+    .then(() => true)
+    .catch((e) => {
+      lastError = `Side Panel error: ${(e && e.message) || e}`;
+      render();
+      return false;
+    });
+}
 
 function hexToRgba(hex, alpha) {
   const h = hex.replace("#", "");
@@ -186,6 +225,9 @@ function render() {
   if (lastError) {
     hintBox.textContent = lastError;
     hintBox.classList.remove("hidden");
+  } else if (isAgent && state.llmProvider !== "ollama" && configuredProviders[state.llmProvider || "gemini"] === false) {
+    hintBox.textContent = `⚠ Add your ${state.llmProvider || "gemini"} API key in Settings → Multi-Key Vault to control Chrome.`;
+    hintBox.classList.remove("hidden");
   } else if (state.engine === "gemini" && !state.hasGeminiKey) {
     hintBox.textContent = "Gemini ke liye Settings me apni Gemini API key dalein aur mic allow karein.";
     hintBox.classList.remove("hidden");
@@ -206,6 +248,7 @@ async function refresh() {
     lastError = res.lastError || "";
     activeModels = res.activeModels || { liveModel: "", restModel: "" };
     lastCopiedText = res.lastCopiedText || "";
+    configuredProviders = res.configuredProviders || {};
     render();
   }
 }
@@ -221,21 +264,23 @@ modeTypingBtn.addEventListener("click", async () => {
   await chrome.runtime.sendMessage({ type: "trisha:switchMode", appMode: "typing" });
   refresh();
 });
-modeAgentBtn.addEventListener("click", async () => {
-  await chrome.runtime.sendMessage({ type: "trisha:switchMode", appMode: "agent" });
-  refresh();
+modeAgentBtn.addEventListener("click", () => {
+  const panelPromise = openSidePanelDirectly();
+  chrome.runtime.sendMessage({ type: "trisha:switchMode", appMode: "agent" }).then(() => refresh());
+  panelPromise.catch(() => {});
 });
 agentCmdForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const cmd = agentCmdInput.value.trim();
   if (!cmd) return;
+  openSidePanelDirectly();
   await chrome.runtime.sendMessage({ type: "trisha:runAgentCommand", text: cmd });
   agentCmdInput.value = "";
   window.close();
 });
 openSidebarBtn.addEventListener("click", async () => {
-  await chrome.runtime.sendMessage({ type: "trisha:openSidebar" });
-  window.close();
+  const ok = await openSidePanelDirectly();
+  if (ok) window.close();
 });
 globalMicBtn.addEventListener("click", async () => {
   await chrome.runtime.sendMessage({ type: "trisha:openGlobalMic" });

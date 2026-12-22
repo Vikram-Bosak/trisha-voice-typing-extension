@@ -31,9 +31,21 @@ async function agentAttachDebugger(tabId) {
 
 async function agentCdp(tabId, method, params = {}) {
   const ok = await agentAttachDebugger(tabId);
-  if (!ok) throw new Error("Debugger attach failed");
+  if (!ok) throw new Error("Debugger attach failed (click Allow or don't cancel Chrome debugging bar)");
   agentAttachedTabs.set(tabId, Date.now());
-  return chrome.debugger.sendCommand({ tabId }, method, params);
+  try {
+    return await chrome.debugger.sendCommand({ tabId }, method, params);
+  } catch (e) {
+    const msg = String((e && e.message) || e);
+    if (/detached|not attached|cannot access|target closed/i.test(msg)) {
+      agentAttachedTabs.delete(tabId);
+      const retryOk = await agentAttachDebugger(tabId);
+      if (retryOk) {
+        return await chrome.debugger.sendCommand({ tabId }, method, params);
+      }
+    }
+    throw e;
+  }
 }
 
 setInterval(async () => {
@@ -55,14 +67,19 @@ function agentModelVersion(name) {
   return m ? [Number(m[1]), Number(m[2] || 0)] : [0, 0];
 }
 
-async function agentResolveModel(apiKey, preferred) {
-  if (preferred && preferred !== "auto") return preferred;
+async function agentResolveModelCandidates(apiKey, preferred) {
+  if (preferred && preferred !== "auto") {
+    return [preferred, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"].filter((v, i, a) => a.indexOf(v) === i);
+  }
   const tag = `${apiKey}|auto`;
-  if (agentModelCache.tag === tag && agentModelCache.model) return agentModelCache.model;
+  if (agentModelCache.tag === tag && Array.isArray(agentModelCache.candidates) && agentModelCache.candidates.length) {
+    return agentModelCache.candidates;
+  }
 
+  const fallbacks = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"];
   try {
     const res = await fetch(`${AGENT_API_BASE}/models?key=${encodeURIComponent(apiKey)}&pageSize=1000`);
-    if (!res.ok) return "gemini-2.5-flash";
+    if (!res.ok) return fallbacks;
     const data = await res.json();
     const bad = ["tts", "image", "embedding", "live", "thinking", "computer", "robotics", "veo", "imagen", "audio"];
     const pool = (data.models || [])
@@ -81,12 +98,17 @@ async function agentResolveModel(apiKey, preferred) {
       return (a.includes("preview") ? 1 : 0) - (b.includes("preview") ? 1 : 0);
     });
 
-    const chosen = pool[0] || "gemini-2.5-flash";
-    agentModelCache = { tag, model: chosen };
-    return chosen;
+    const candidates = [...pool.slice(0, 4), ...fallbacks].filter((v, i, a) => v && a.indexOf(v) === i);
+    agentModelCache = { tag, model: candidates[0], candidates };
+    return candidates;
   } catch {
-    return "gemini-2.5-flash";
+    return fallbacks;
   }
+}
+
+async function agentResolveModel(apiKey, preferred) {
+  const list = await agentResolveModelCandidates(apiKey, preferred);
+  return list[0] || "gemini-2.5-flash";
 }
 
 let agentLastMouse = { x: 200, y: 140 };
@@ -96,28 +118,36 @@ function agentIsScriptable(url) {
 }
 
 function agentIsProtectedTab(tab) {
-  const url = (tab && tab.url) || "";
-  return /^chrome-extension:\/\//i.test(url) && url.includes("/engine.html");
+  const url = (tab && (tab.url || tab.pendingUrl)) || "";
+  return /^chrome-extension:\/\//i.test(url);
 }
 
 async function agentActiveTab() {
   const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   if (active && !agentIsProtectedTab(active)) return active;
-  // Never target our own engine.html mic tab! Pick the most recent normal tab instead.
+  // Never overwrite our own engine.html / options.html / sidepanel.html tabs!
   const all = await chrome.tabs.query({ lastFocusedWindow: true });
-  const webTab = all.find((t) => !agentIsProtectedTab(t) && /^https?:\/\//i.test(t.url || ""));
+  const webTab = all.find((t) => !agentIsProtectedTab(t) && /^https?:\/\//i.test((t.url || t.pendingUrl) || ""));
   if (webTab) return webTab;
   const anyOther = all.find((t) => !agentIsProtectedTab(t));
-  return anyOther || null;
+  if (anyOther) return anyOther;
+  const globalWeb = await chrome.tabs.query({ url: ["http://*/*", "https://*/*"] });
+  return globalWeb.find((t) => t.active) || globalWeb[0] || null;
 }
 
-async function agentWaitLoad(tabId, timeoutMs = 8000) {
+async function agentWaitLoad(tabId, timeoutMs = 9000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     if (agentStopRequested) return;
     try {
       const tab = await chrome.tabs.get(tabId);
-      if (tab.status === "complete") return;
+      if (tab.status === "complete") {
+        // Give modern SPAs (YouTube, Gmail, X, etc.) a brief moment to hydrate DOM
+        if (/^https?:\/\//i.test(tab.url || "")) {
+          await new Promise((r) => setTimeout(r, 750));
+        }
+        return;
+      }
     } catch {
       return;
     }
@@ -204,7 +234,19 @@ async function agentGetElementBox(tabId, id) {
   const [res] = await chrome.scripting.executeScript({
     target: { tabId },
     func: (elId) => {
-      const el = document.querySelector(`[data-trisha-id="${elId}"]`);
+      function findDeep(root, target) {
+        const hit = root.querySelector(`[data-trisha-id="${target}"]`);
+        if (hit) return hit;
+        const nodes = root.querySelectorAll ? root.querySelectorAll("*") : [];
+        for (const n of nodes) {
+          if (n.shadowRoot) {
+            const sub = findDeep(n.shadowRoot, target);
+            if (sub) return sub;
+          }
+        }
+        return null;
+      }
+      const el = findDeep(document, elId);
       if (!el) return null;
       const type = (el.getAttribute("type") || "").toLowerCase();
       const ac = (el.getAttribute("autocomplete") || "").toLowerCase();
@@ -212,6 +254,9 @@ async function agentGetElementBox(tabId, id) {
         return { blocked: true, reason: "password or sensitive card field" };
       }
       el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+      const prevOutline = el.style.outline;
+      el.style.outline = "2px solid #6366f1";
+      setTimeout(() => { try { el.style.outline = prevOutline; } catch {} }, 650);
       const r = el.getBoundingClientRect();
       return {
         x: r.left + r.width / 2,
@@ -348,27 +393,30 @@ function buildEffectiveSystemPrompt(userMemory) {
   return `${SYSTEM_PROMPT}\n\nUser Personal Memory (always remember & follow in every chat):\n${mem.slice(0, 1200)}`;
 }
 
-// Compact older DOM snapshot messages in long tasks (Nanobrowser token-saver)
+// Compact older DOM snapshot text safely in-place (NEVER drops/splits tool_calls or functionResponse turns!)
 function compactHistory(list, keepRecent = 6) {
   if (!Array.isArray(list) || list.length <= keepRecent + 2) return list;
-  const head = list.slice(0, 1);
-  const middle = list.slice(1, list.length - keepRecent).map((m) => {
+  const cutoff = list.length - keepRecent;
+  return list.map((m, idx) => {
+    if (idx === 0 || idx >= cutoff) return m;
     if (typeof m.content === "string" && m.content.includes("Updated browser state:")) {
       return { ...m, content: "(previous browser snapshot compacted to save tokens)" };
     }
     if (Array.isArray(m.parts)) {
-      return {
-        ...m,
-        parts: m.parts.map((p) =>
-          p.text && p.text.includes("Updated browser state:")
-            ? { text: "(previous browser snapshot compacted to save tokens)" }
-            : p
-        )
-      };
+      const hasSnap = m.parts.some((p) => p && p.text && p.text.includes("Updated browser state:"));
+      if (hasSnap) {
+        return {
+          ...m,
+          parts: m.parts.map((p) =>
+            p && p.text && p.text.includes("Updated browser state:")
+              ? { text: "(previous browser snapshot compacted to save tokens)" }
+              : p
+          )
+        };
+      }
     }
     return m;
   });
-  return [...head, ...middle, ...list.slice(list.length - keepRecent)];
 }
 
 async function agentExecTool(name, args, hooks) {
@@ -416,7 +464,18 @@ async function agentExecTool(name, args, hooks) {
       } catch {
         await chrome.scripting.executeScript({
           target: { tabId },
-          func: (id) => { const el = document.querySelector(`[data-trisha-id="${id}"]`); if (el) el.click(); },
+          func: (id) => {
+            function findDeep(root, target) {
+              const hit = root.querySelector(`[data-trisha-id="${target}"]`);
+              if (hit) return hit;
+              for (const n of root.querySelectorAll ? root.querySelectorAll("*") : []) {
+                if (n.shadowRoot) { const sub = findDeep(n.shadowRoot, target); if (sub) return sub; }
+              }
+              return null;
+            }
+            const el = findDeep(document, id);
+            if (el) el.click();
+          },
           args: [args.id]
         });
       }
@@ -452,7 +511,15 @@ async function agentExecTool(name, args, hooks) {
         await chrome.scripting.executeScript({
           target: { tabId },
           func: (elId, val, clear, enter) => {
-            const el = document.querySelector(`[data-trisha-id="${elId}"]`);
+            function findDeep(root, target) {
+              const hit = root.querySelector(`[data-trisha-id="${target}"]`);
+              if (hit) return hit;
+              for (const n of root.querySelectorAll ? root.querySelectorAll("*") : []) {
+                if (n.shadowRoot) { const sub = findDeep(n.shadowRoot, target); if (sub) return sub; }
+              }
+              return null;
+            }
+            const el = findDeep(document, elId);
             if (!el) return;
             el.focus();
             if (el.tagName === "INPUT" || el.tagName === "TEXTAREA") {
@@ -466,6 +533,8 @@ async function agentExecTool(name, args, hooks) {
             }
             if (enter) {
               el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true }));
+              const form = el.closest && el.closest("form");
+              if (form) form.requestSubmit ? form.requestSubmit() : form.submit();
             }
           },
           args: [args.id, text, clearFirst, Boolean(args.press_enter)]
@@ -478,7 +547,15 @@ async function agentExecTool(name, args, hooks) {
       const [res] = await chrome.scripting.executeScript({
         target: { tabId },
         func: (elId, wanted) => {
-          const el = document.querySelector(`[data-trisha-id="${elId}"]`);
+          function findDeep(root, target) {
+            const hit = root.querySelector(`[data-trisha-id="${target}"]`);
+            if (hit) return hit;
+            for (const n of root.querySelectorAll ? root.querySelectorAll("*") : []) {
+              if (n.shadowRoot) { const sub = findDeep(n.shadowRoot, target); if (sub) return sub; }
+            }
+            return null;
+          }
+          const el = findDeep(document, elId);
           if (!el || el.tagName !== "SELECT") return "Not a <select>";
           const w = String(wanted || "").toLowerCase();
           const opt = Array.from(el.options).find((o) => o.text.toLowerCase().includes(w) || o.value.toLowerCase().includes(w));
@@ -923,7 +1000,9 @@ async function runTrishaBrowserAgent(commandText, opts, hooks) {
       return reply;
     }
 
-    const model = await agentResolveModel(opts.apiKey, opts.model || "auto");
+    const modelCandidates = await agentResolveModelCandidates(opts.apiKey, opts.model || "auto");
+    let modelIdx = 0;
+    let model = modelCandidates[modelIdx];
     if (hooks.onModel) hooks.onModel(provider, model);
     const activeTab = await agentActiveTab();
     const initialState = await agentBuildState(activeTab);
@@ -952,33 +1031,54 @@ async function runTrishaBrowserAgent(commandText, opts, hooks) {
 
       contents = compactHistory(contents, 6);
 
-      const res = await fetch(
-        `${AGENT_API_BASE}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(opts.apiKey)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: buildEffectiveSystemPrompt(opts.userMemory) }] },
-            contents,
-            tools: GEMINI_TOOLS,
-            generationConfig: { temperature: 0.2 }
-          })
-        }
-      );
-
-      if (!res.ok) {
+      let res = null;
+      let lastApiErr = "";
+      while (modelIdx < modelCandidates.length) {
+        model = modelCandidates[modelIdx];
+        if (hooks.onModel) hooks.onModel(provider, model);
+        res = await fetch(
+          `${AGENT_API_BASE}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(opts.apiKey)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: buildEffectiveSystemPrompt(opts.userMemory) }] },
+              contents,
+              tools: GEMINI_TOOLS,
+              generationConfig: { temperature: 0.2 }
+            })
+          }
+        );
+        if (res.ok) break;
         const errBody = await res.text().catch(() => "");
-        let msg = `Gemini (${res.status})`;
+        let msg = `Gemini ${model} (${res.status})`;
         try {
           const j = JSON.parse(errBody);
-          if (j.error && j.error.message) msg = j.error.message.slice(0, 120);
+          if (j.error && j.error.message) msg = j.error.message.slice(0, 140);
         } catch {}
-        throw new Error(msg);
+        lastApiErr = msg;
+        // Retry with fallback model on 404 (not found), 429 (quota/rate), or 400 (model unsupported for tools)
+        if ((res.status === 404 || res.status === 429 || res.status === 503) && modelIdx + 1 < modelCandidates.length) {
+          modelIdx += 1;
+          continue;
+        }
+        break;
+      }
+
+      if (!res || !res.ok) {
+        throw new Error(lastApiErr || `Gemini API failed (${res ? res.status : "network"})`);
       }
 
       const data = await res.json();
-      const parts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
-      if (!parts.length) break;
+      if (data.promptFeedback && data.promptFeedback.blockReason) {
+        throw new Error(`Gemini blocked prompt: ${data.promptFeedback.blockReason}`);
+      }
+      const cand = data.candidates && data.candidates[0];
+      const parts = (cand && cand.content && cand.content.parts) || [];
+      if (!parts.length) {
+        const reason = (cand && cand.finishReason) || "empty response";
+        throw new Error(`Gemini returned no actions (${reason}). Try switching model or rephrasing.`);
+      }
 
       contents.push({ role: "model", parts });
 

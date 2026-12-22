@@ -24,7 +24,8 @@ Core rules:
 11. For multi-tab research ("read all open tabs and summarize", "compare these tabs"), call \`compile_tabs\` once instead of switching tab by tab.
 12. For opening several matching links on a page ("open all videos/jobs/articles"), call \`open_links\` once.
 13. For copying structured HTML table data ("extract/copy this table"), call \`extract_table\`.
-14. For finding previously visited sites or saved bookmarks ("find my GitHub bookmark", "open yesterday's sheet"), use \`search_bookmarks\` or \`search_history\`.`;
+14. For finding previously visited sites or saved bookmarks ("find my GitHub bookmark", "open yesterday's sheet"), use \`search_bookmarks\` or \`search_history\`.
+15. For YouTube / playing videos or songs: open \`https://www.youtube.com/results?search_query=<words>\` (or \`https://www.youtube.com\`) using \`new_tab\` (when user says "naya tab kholo" / current tab is \`chrome://\` or \`chrome-extension://\`) or \`navigate\`, wait briefly if results haven't rendered yet, then click the matching video title/link to start playback! Never stop at just opening YouTube homepage if the user asked to play something.`;
 
 const GEMINI_TOOLS = [
   {
@@ -334,21 +335,37 @@ function toUrl(target) {
 }
 
 // Executed in the active tab via chrome.scripting.executeScript
+// Walks light DOM + open Shadow DOM (essential for YouTube Web Components, GitHub, Reddit, etc.)
 function pageSnapshotFn(maxElements = 140) {
   const sel =
     'a[href],button,input:not([type=hidden]),textarea,select,summary,' +
     '[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=radio],' +
     '[role=combobox],[role=textbox],[role=option],[role=switch],[contenteditable=""],[contenteditable=true],[contenteditable=plaintext-only]';
 
-  document.querySelectorAll("[data-trisha-id]").forEach((e) => e.removeAttribute("data-trisha-id"));
+  function walkRoots(root, fn) {
+    fn(root);
+    const all = root.querySelectorAll ? root.querySelectorAll("*") : [];
+    for (const node of all) {
+      if (node.shadowRoot) walkRoots(node.shadowRoot, fn);
+    }
+  }
+
+  walkRoots(document, (root) => {
+    root.querySelectorAll("[data-trisha-id]").forEach((e) => e.removeAttribute("data-trisha-id"));
+  });
 
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const items = [];
-  let n = 0;
+  const candidates = [];
+  walkRoots(document, (root) => {
+    if (!root.querySelectorAll) return;
+    for (const el of root.querySelectorAll(sel)) candidates.push(el);
+  });
 
-  for (const el of document.querySelectorAll(sel)) {
-    if (el.closest("#trisha-agent-root")) continue;
+  let n = 0;
+  for (const el of candidates) {
+    if (el.closest && el.closest("#trisha-agent-root")) continue;
     const r = el.getBoundingClientRect();
     if (r.width < 2 || r.height < 2) continue;
     if (r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw) continue;

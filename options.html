@@ -10,8 +10,12 @@
     <header>
       <canvas id="previewOrb" width="120" height="120"></canvas>
       <div>
-        <h1>Trisha Voice &amp; Agent <span style="font-size:13px;color:#93c5fd;font-weight:600;">v3.0.0</span></h1>
-        <p class="subtitle">हमेशा ऑन रहने वाला वॉइस टाइपिंग एक्सटेंशन — सिर्फ़ टाइपिंग कर्सर वाले बॉक्स में ही टाइप करता है।</p>
+        <h1>Trisha Voice &amp; Agent <span style="font-size:13px;color:#93c5fd;font-weight:600;">v3.1.0</span></h1>
+        <p class="subtitle">हमेशा ऑन रहने वाला वॉइस टाइपिंग + Nanobrowser-स्टाइल Chrome कंट्रोल एक्सटेंशन।</p>
+        <div style="margin-top:8px;">
+          <button id="openSidePanelBtn" class="btn secondary" type="button" style="padding:5px 12px;font-size:12px;">📋 Open Side Panel</button>
+          <span id="panelOpenStatus" class="badge" style="margin-left:6px;"></span>
+        </div>
       </div>
     </header>
 
@@ -115,6 +119,8 @@
           <option value="gemini">Google Gemini (uses Gemini API key above)</option>
           <option value="openai">OpenAI (gpt-4o-mini / gpt-4o)</option>
           <option value="openrouter">OpenRouter (Claude / DeepSeek / Llama / Qwen)</option>
+          <option value="deepseek">DeepSeek</option>
+          <option value="xai">xAI Grok</option>
           <option value="groq">Groq (Fast Open-Source Llama)</option>
           <option value="ollama">Ollama / LM Studio / Custom OpenAI URL</option>
         </select>
@@ -185,6 +191,10 @@
       <label class="check-row">
         <input type="checkbox" id="useAgentTabGroup">
         <span>Dedicated "Trisha" tab group (BrowserOS-style — agent tabs stay separate from yours)</span>
+      </label>
+      <label class="check-row">
+        <input type="checkbox" id="openPanelOnActionClick">
+        <span>Open Side Panel directly when clicking toolbar icon (Nanobrowser mode — turn off if you prefer the Popup)</span>
       </label>
     </section>
 
