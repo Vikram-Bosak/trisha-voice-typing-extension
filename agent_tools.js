@@ -530,9 +530,26 @@ function pageSnapshotFn(maxElements = 220) {
   };
 }
 
-function readPageTextFn(limit = 7500) {
-  const root = document.querySelector("main") || document.querySelector("article") || document.body;
-  const text = (root ? root.innerText : "").replace(/\n\s*\n+/g, "\n").trim();
+function readPageTextFn(limit = 12000) {
+  function extract(el) {
+    return el ? String(el.innerText || el.textContent || "").replace(/\n\s*\n+/g, "\n").trim() : "";
+  }
+  const mainEl = document.querySelector("main") || document.querySelector("article");
+  let text = extract(mainEl);
+  // Many SPAs (Antigravity, Gemini, YouTube, Gmail) leave <main> empty while content lives in body/shadow DOM!
+  if (text.length < 80) {
+    text = extract(document.body);
+  }
+  if (text.length < 80) {
+    const chunks = [];
+    document.querySelectorAll("*").forEach((n) => {
+      if (n.shadowRoot) {
+        const st = String(n.shadowRoot.textContent || "").replace(/\s+/g, " ").trim();
+        if (st.length > 20) chunks.push(st);
+      }
+    });
+    if (chunks.length) text = chunks.join("\n");
+  }
   return text.slice(0, limit);
 }
 

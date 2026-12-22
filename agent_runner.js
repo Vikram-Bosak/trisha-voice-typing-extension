@@ -72,15 +72,15 @@ function agentModelVersion(name) {
 }
 
 async function agentResolveModelCandidates(apiKey, preferred) {
+  const fallbacks = ["gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"];
   if (preferred && preferred !== "auto") {
-    return [preferred, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"].filter((v, i, a) => a.indexOf(v) === i);
+    return [preferred, ...fallbacks].filter((v, i, a) => v && a.indexOf(v) === i);
   }
   const tag = `${apiKey}|auto`;
   if (agentModelCache.tag === tag && Array.isArray(agentModelCache.candidates) && agentModelCache.candidates.length) {
     return agentModelCache.candidates;
   }
 
-  const fallbacks = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"];
   try {
     const res = await fetch(`${AGENT_API_BASE}/models?key=${encodeURIComponent(apiKey)}&pageSize=1000`);
     if (!res.ok) return fallbacks;
@@ -180,35 +180,60 @@ async function agentGetTabs() {
 function findMatchingOpenTab(tabs, targetUrlOrQuery) {
   const raw = String(targetUrlOrQuery || "").trim().toLowerCase();
   if (!raw || raw.startsWith("chrome://")) return null;
+
+  const isUrlLike = /^https?:\/\//i.test(raw) || (!/\s/.test(raw) && raw.includes("."));
   let wantedHost = "";
+  let wantedPath = "";
   let wantedKeyword = "";
+
   try {
-    const u = new URL(toUrl(raw));
-    wantedHost = u.hostname.toLowerCase().replace(/^www\./, "");
-    // Ignore generic Google search URLs for host matching (unless user searched exact open page)
-    if (wantedHost === "google.com" && u.pathname.startsWith("/search")) {
-      wantedHost = "";
-      wantedKeyword = (u.searchParams.get("q") || "").toLowerCase().trim();
+    if (isUrlLike) {
+      const u = new URL(toUrl(raw));
+      wantedHost = u.hostname.toLowerCase().replace(/^www\./, "");
+      wantedPath = u.pathname.replace(/\/+$/, "");
+      if (wantedHost === "google.com" && u.pathname.startsWith("/search")) {
+        // Never reuse an open tab for a brand-new Google search URL!
+        return null;
+      }
     } else {
-      const parts = wantedHost.split(".");
-      wantedKeyword = parts.length >= 2 ? parts[parts.length - 2] : wantedHost;
+      wantedKeyword = raw;
     }
   } catch {
     wantedKeyword = raw;
   }
 
+  // Known multi-product aliases where subdomain != root site (e.g. console.cloud.google.com != google.com)
+  const GENERIC_WORDS = new Set(["google", "cloud", "microsoft", "amazon", "apple", "meta", "live", "docs", "mail", "app", "web", "login", "account", "accounts", "auth"]);
+
   for (const t of tabs) {
     const tUrl = (t.url || "").toLowerCase();
     const tTitle = (t.title || "").toLowerCase();
     if (!tUrl || agentIsProtectedTab(t)) continue;
-    try {
-      const th = new URL(tUrl).hostname.toLowerCase().replace(/^www\./, "");
-      if (wantedHost && (th === wantedHost || th.endsWith("." + wantedHost) || wantedHost.endsWith("." + th))) {
+
+    if (wantedHost) {
+      try {
+        const tu = new URL(tUrl);
+        const th = tu.hostname.toLowerCase().replace(/^www\./, "");
+        // STRICT exact-host match (ignoring www.) so console.cloud.google.com NEVER matches google.com / antigravity.google.com / mail.google.com!
+        const sameExactHost = th === wantedHost ||
+          (wantedHost === "whatsapp.com" && th === "web.whatsapp.com") ||
+          (wantedHost === "web.whatsapp.com" && th === "whatsapp.com");
+        if (sameExactHost) {
+          // If caller requested a specific non-root path/query (e.g. YouTube search results), don't pretend homepage is the same page!
+          if (wantedPath && wantedPath !== "/" && !tu.pathname.toLowerCase().startsWith(wantedPath)) {
+            continue;
+          }
+          return t;
+        }
+      } catch {}
+      continue;
+    }
+
+    // Plain keyword lookup (e.g. "whatsapp", "youtube") — skip generic multi-product words!
+    if (wantedKeyword && wantedKeyword.length >= 4 && !GENERIC_WORDS.has(wantedKeyword)) {
+      if (tTitle.includes(wantedKeyword) || tUrl.includes(wantedKeyword)) {
         return t;
       }
-    } catch {}
-    if (wantedKeyword && wantedKeyword.length >= 4 && (tTitle.includes(wantedKeyword) || tUrl.includes(wantedKeyword))) {
-      return t;
     }
   }
   return null;
@@ -607,16 +632,21 @@ async function agentExecTool(name, args, hooks) {
         return { result: `Switched to already-open tab "${existingMatch.title || existingMatch.url}" instead of opening a duplicate.` };
       }
       if (tabId == null || agentIsProtectedTab(activeTab) || !/^https?:\/\//i.test(activeTab.url || "")) {
-        const c = await chrome.tabs.create({ url, active: true });
+        const createOpts = { url, active: true };
+        if (activeTab && typeof activeTab.windowId === "number") createOpts.windowId = activeTab.windowId;
+        const c = await chrome.tabs.create(createOpts);
         agentLockedTabId = c.id;
+        await chrome.windows.update(c.windowId, { focused: true }).catch(() => {});
         if (hooks.useAgentTabGroup) await agentAddTabToGroup(c.id, true);
         await agentWaitLoad(c.id);
-        return { result: `Opened ${url} in a new tab.` };
+        const landed = await chrome.tabs.get(c.id).catch(() => c);
+        return { result: `Opened new tab: "${landed.title || url}" (${landed.url || url})` };
       }
       agentLockedTabId = tabId;
       await chrome.tabs.update(tabId, { url, active: true });
       await agentWaitLoad(tabId);
-      return { result: `Navigated to ${url}` };
+      const landed = await chrome.tabs.get(tabId).catch(() => activeTab);
+      return { result: `Navigated to: "${landed.title || url}" (${landed.url || url})` };
     }
     case "click": {
       if (tabId == null || !agentIsScriptable(activeTab.url)) return { error: "Active tab cannot be clicked." };
@@ -790,7 +820,7 @@ async function agentExecTool(name, args, hooks) {
       return { result: "Reloaded." };
     case "new_tab": {
       const url = args.target ? toUrl(args.target) : "chrome://newtab/";
-      // Reuse already-open tab unless user explicitly asked for force_new!
+      // Only reuse an existing tab if EXACT same site (not sibling subdomain!) AND not explicitly force_new
       if (args.target && !args.force_new) {
         const { tabs: allOpen } = await agentGetTabs();
         const existingMatch = findMatchingOpenTab(allOpen, args.target);
@@ -802,14 +832,18 @@ async function agentExecTool(name, args, hooks) {
           if (agentIsScriptable(existingMatch.url)) {
             await agentShowCursorRipple(existingMatch.id, 340, 220, "arrive", `Switched: ${(existingMatch.title || "").slice(0, 18)}`);
           }
-          return { result: `Switched to already-open tab "${existingMatch.title || existingMatch.url}" (no duplicate opened).` };
+          return { result: `Switched to already-open tab "${existingMatch.title || existingMatch.url}" (${existingMatch.url}).` };
         }
       }
-      const c = await chrome.tabs.create({ url, active: true });
+      const createOpts = { url, active: true };
+      if (activeTab && typeof activeTab.windowId === "number") createOpts.windowId = activeTab.windowId;
+      const c = await chrome.tabs.create(createOpts);
       agentLockedTabId = c.id;
+      await chrome.windows.update(c.windowId, { focused: true }).catch(() => {});
       if (hooks.useAgentTabGroup) await agentAddTabToGroup(c.id, true);
       if (args.target) await agentWaitLoad(c.id);
-      return { result: `Opened new tab at ${url}` };
+      const landed = await chrome.tabs.get(c.id).catch(() => c);
+      return { result: `Opened new tab: "${landed.title || url}" (${landed.url || url})` };
     }
     case "open_tabs": {
       const targets = Array.isArray(args.targets) ? args.targets.slice(0, 8) : [];

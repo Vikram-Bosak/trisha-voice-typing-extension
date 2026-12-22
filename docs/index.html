@@ -30,23 +30,23 @@
     <!-- Hero Section -->
     <section class="hero wrap">
       <div class="hero-copy">
-        <span class="pill-badge">Chrome Extension • All-in-One (FreeFall + Skydive + Nanobrowser) • v3.5.0</span>
+        <span class="pill-badge">Chrome Extension • All-in-One (FreeFall + Skydive + Nanobrowser) • v3.5.1</span>
         <h1>बोलकर टाइप करें,<br><span class="grad-text">सिर्फ़ जहाँ कर्सर हो।</span></h1>
         <p class="lead">
           <strong>Trisha Voice Typing</strong> हमेशा ऑन रहता है — बिल्कुल Trisha के खूबसूरत ब्लिंक-ब्लिंक ऑर्ब और 28-बार इक्वलाइज़र एनिमेशन के साथ। जैसे ही आप किसी टाइपिंग बॉक्स में क्लिक करते हैं, यह अपने आप सुनना व टाइप करना शुरू कर देता है।
         </p>
         <div class="cta-row">
-          <a class="btn btn-primary" href="./downloads/trisha-voice-typing-extension-v3.5.0.zip" download="trisha-voice-typing-extension-v3.5.0.zip">
+          <a class="btn btn-primary" href="./downloads/trisha-voice-typing-extension-v3.5.1.zip" download="trisha-voice-typing-extension-v3.5.1.zip">
             <svg viewBox="0 0 20 20" fill="currentColor" width="18" height="18" aria-hidden="true">
               <path d="M10 3a1 1 0 0 1 1 1v7.59l2.3-2.3a1 1 0 1 1 1.4 1.42l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 0 1 1.4-1.42l2.3 2.3V4a1 1 0 0 1 1-1ZM4 15a1 1 0 0 1 1-1h10a1 1 0 1 1 0 2H5a1 1 0 0 1-1-1Z"/>
             </svg>
-            Download v3.5.0 (.zip)
+            Download v3.5.1 (.zip)
           </a>
           <a class="btn btn-ghost" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/latest" target="_blank" rel="noopener">
             Latest Release
           </a>
         </div>
-        <p class="meta">File: <code>trisha-voice-typing-extension-v3.5.0.zip</code> • Long-Horizon Checklist • 40–80 Steps • Modal-First Snapshots • Continue</p>
+        <p class="meta">File: <code>trisha-voice-typing-extension-v3.5.1.zip</code> • Fixed Tab Subdomain Bug • gemini-3.8-flash Fallback • Body Read Fallback</p>
       </div>
 
       <div class="hero-visual">
@@ -139,7 +139,7 @@
           <span class="step-num">1</span>
           <div>
             <h3>ZIP फ़ाइल डाउनलोड और Unzip करें</h3>
-            <p>ऊपर दिए गए <strong>Download v3.5.0 (.zip)</strong> बटन पर क्लिक करें और फ़ाइल को अपने कंप्यूटर में Extract / Unzip करें।</p>
+            <p>ऊपर दिए गए <strong>Download v3.5.1 (.zip)</strong> बटन पर क्लिक करें और फ़ाइल को अपने कंप्यूटर में Extract / Unzip करें।</p>
           </div>
         </li>
         <li>
@@ -163,7 +163,7 @@
           <span class="step-num">4</span>
           <div>
             <h3>Load unpacked पर क्लिक करें</h3>
-            <p>Unzip किए हुए <code>trisha-voice-typing-extension-v3.5.0</code> फ़ोल्डर को चुनें। बस हो गया — एक्सटेंशन तुरंत चालू हो जाएगा!</p>
+            <p>Unzip किए हुए <code>trisha-voice-typing-extension-v3.5.1</code> फ़ोल्डर को चुनें। बस हो गया — एक्सटेंशन तुरंत चालू हो जाएगा!</p>
           </div>
         </li>
       </ol>
@@ -187,21 +187,34 @@
           <h2>हाल के अपडेट्स (Changelog)</h2>
           <p>हर वर्जन में क्या-क्या नया फीचर जुड़ा और कौन-सी समस्या ठीक हुई — पूरा रिकॉर्ड अलग पेज पर सुरक्षित है।</p>
         </div>
-        <a class="btn btn-ghost cl-all-btn" href="./changelog.html">पूरा Changelog देखें (v1.0.0 – v3.5.0) →</a>
+        <a class="btn btn-ghost cl-all-btn" href="./changelog.html">पूरा Changelog देखें (v1.0.0 – v3.5.1) →</a>
       </div>
 
       <div class="cl-preview-list">
         <article class="cl-card cl-card-latest">
           <div class="cl-head">
             <div class="cl-title-row">
+              <span class="cl-ver">v3.5.1</span>
+              <span class="cl-badge cl-fix">Critical Fix • Latest</span>
+              <span class="cl-date">2026-12-22</span>
+            </div>
+            <a class="cl-link" href="./changelog.html#v3.5.1">Details →</a>
+          </div>
+          <h3>Fix Google Subdomain Tab Hijack, Retired gemini-2.0-flash &amp; Empty read_page</h3>
+          <p><code>console.cloud.google.com</code> अब किसी दूसरे <code>*.google.com</code> टैब से मैच नहीं होगा (सख्त exact-host मैच), <code>gemini-2.0-flash</code> हटाकर <code>gemini-3.8-flash</code> फॉलबैक, और खाली <code>&lt;main&gt;</code> पर <code>document.body</code>/Shadow DOM फॉलबैक।</p>
+        </article>
+
+        <article class="cl-card">
+          <div class="cl-head">
+            <div class="cl-title-row">
               <span class="cl-ver">v3.5.0</span>
-              <span class="cl-badge cl-major">Planner • Latest</span>
+              <span class="cl-badge cl-major">Planner</span>
               <span class="cl-date">2026-12-22</span>
             </div>
             <a class="cl-link" href="./changelog.html#v3.5.0">Details →</a>
           </div>
           <h3>Long-Horizon Planner &amp; Checklist Engine (for Google Cloud, AWS, Stripe)</h3>
-          <p><code>update_plan</code> लाइव चेकलिस्ट (हर टर्न में रिमाइंडर), डिफ़ॉल्ट <code>40</code> स्टेप (अधिकतम <code>80</code>), पॉपअप/<code>[MODAL]</code> एलिमेंट सबसे पहले (<code>220</code> limit, <code>140</code>-char value), <code>read_page</code> 12k, और <strong>▶ Continue Remaining Steps</strong> बटन।</p>
+          <p><code>update_plan</code> लाइव चेकलिस्ट, डिफ़ॉल्ट <code>40</code> स्टेप (अधिकतम <code>80</code>), पॉपअप/<code>[MODAL]</code> एलिमेंट सबसे पहले (<code>220</code> limit) और <strong>▶ Continue</strong> बटन।</p>
         </article>
 
         <article class="cl-card">
@@ -229,30 +242,17 @@
           <h3>Quiet Operator Mode, Dual-Cursor Tab Lock, Mic Watchdog &amp; Google Account Switch</h3>
           <p>60s TTS कूलडाउन फिक्स + 2.5s वॉचडॉग, <code>agentLockedTabId</code> डुअल-कर्सर लॉक और Google प्रोफाइल स्विचिंग सपोर्ट।</p>
         </article>
-
-        <article class="cl-card">
-          <div class="cl-head">
-            <div class="cl-title-row">
-              <span class="cl-ver">v3.2.0</span>
-              <span class="cl-badge cl-fix">Real-Time Fix</span>
-              <span class="cl-date">2026-12-22</span>
-            </div>
-            <a class="cl-link" href="./changelog.html#v3.2.0">Details →</a>
-          </div>
-          <h3>Single-Agent Guarantee, Existing Tab Reuse (WhatsApp etc.) &amp; Visible SVG Mouse Cursor</h3>
-          <p>डबल-एजेंट / इको लूप खत्म, पहले से खुले टैब पर सीधा स्विच, और रियल-टाइम मूविंग SVG माउस कर्सर ऐरो।</p>
-        </article>
       </div>
     </section>
   </main>
 
   <footer class="footer wrap">
     <div>
-      <strong>Trisha Voice Typing &amp; Browser Agent</strong> • v3.5.0 • All-in-One
+      <strong>Trisha Voice Typing &amp; Browser Agent</strong> • v3.5.1 • All-in-One
     </div>
     <div class="footer-links">
       <a href="./changelog.html">Changelog</a>
-      <a href="./downloads/trisha-voice-typing-extension-v3.5.0.zip" download="trisha-voice-typing-extension-v3.5.0.zip">Download v3.5.0 .zip</a>
+      <a href="./downloads/trisha-voice-typing-extension-v3.5.1.zip" download="trisha-voice-typing-extension-v3.5.1.zip">Download v3.5.1 .zip</a>
       <a href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension" target="_blank" rel="noopener">Source Code</a>
       <a href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/latest" target="_blank" rel="noopener">Releases</a>
     </div>

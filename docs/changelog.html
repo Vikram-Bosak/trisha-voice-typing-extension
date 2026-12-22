@@ -27,26 +27,26 @@
 
   <main>
     <section class="cl-hero wrap">
-      <span class="pill-badge">Release History • Complete Record (v1.0.0 → v3.5.0)</span>
+      <span class="pill-badge">Release History • Complete Record (v1.0.0 → v3.5.1)</span>
       <h1>Trisha Extension <span class="grad-text">Changelog</span></h1>
       <p class="lead">
-        हर वर्जन में कौन-सा नया फीचर जुड़ा, क्या अपडेट हुआ और कौन-सी समस्या ठीक की गई — सभी 18 रिलीज़ का पूरा इतिहास नीचे दर्ज है।
+        हर वर्जन में कौन-सा नया फीचर जुड़ा, क्या अपडेट हुआ और कौन-सी समस्या ठीक की गई — सभी 19 रिलीज़ का पूरा इतिहास नीचे दर्ज है।
       </p>
 
       <div class="cta-row">
-        <a class="btn btn-primary" href="./downloads/trisha-voice-typing-extension-v3.5.0.zip" download="trisha-voice-typing-extension-v3.5.0.zip">
-          Download Latest v3.5.0 (.zip)
+        <a class="btn btn-primary" href="./downloads/trisha-voice-typing-extension-v3.5.1.zip" download="trisha-voice-typing-extension-v3.5.1.zip">
+          Download Latest v3.5.1 (.zip)
         </a>
         <a class="btn btn-ghost" href="./index.html">← वापस Home पेज पर</a>
       </div>
 
       <div class="cl-stats">
         <div class="cl-stat">
-          <strong>18</strong>
+          <strong>19</strong>
           <span>कुल रिलीज़ (Releases)</span>
         </div>
         <div class="cl-stat">
-          <strong>v3.5.0</strong>
+          <strong>v3.5.1</strong>
           <span>लेटेस्ट वर्जन (Latest)</span>
         </div>
         <div class="cl-stat">
@@ -63,23 +63,46 @@
     <section class="wrap" style="padding-bottom: 56px;">
       <div class="cl-controls">
         <div class="cl-filters" role="group" aria-label="Filter releases">
-          <button class="mode-btn active" type="button" data-filter="all">All (18)</button>
+          <button class="mode-btn active" type="button" data-filter="all">All (19)</button>
           <button class="mode-btn" type="button" data-filter="major">Major</button>
           <button class="mode-btn" type="button" data-filter="feature">Feature</button>
           <button class="mode-btn" type="button" data-filter="fix">Fix</button>
         </div>
         <input id="clSearch" class="cl-search" type="search" placeholder="वर्जन या फीचर खोजें (उदा: Gemini, firewall, copy)…" aria-label="Search changelog">
-        <span id="clCount" class="cl-count">18 में से 18 वर्जन दिख रहे हैं</span>
+        <span id="clCount" class="cl-count">19 में से 19 वर्जन दिख रहे हैं</span>
       </div>
 
       <div id="clTimeline" class="cl-timeline">
+        <!-- v3.5.1 -->
+        <article id="v3.5.1" class="cl-entry is-latest" data-type="fix">
+          <div class="cl-head">
+            <div class="cl-title-row">
+              <span class="cl-ver">v3.5.1</span>
+              <span class="cl-badge cl-fix">Critical Fix • Latest</span>
+              <span class="cl-date">2026-12-22</span>
+            </div>
+          </div>
+          <h2>Fix Google Subdomain Tab Hijack, Retired gemini-2.0-flash &amp; Empty read_page</h2>
+          <ul>
+            <li><strong>Subdomain Tab Hijack Fix (<code>findMatchingOpenTab</code>):</strong> पहले <code>console.cloud.google.com</code> खोलने पर कोड <code>"google"</code> शब्द मैच करके आपके पहले से खुले <code>google.com</code> / <code>antigravity.google.com</code> टैब को वापस चुन लेता था और असली नेविगेशन रद्द हो जाता था! अब सख्त <strong>exact-host मैच</strong> चलता है (सिर्फ़ <code>whatsapp.com</code> ↔ <code>web.whatsapp.com</code> alias के साथ)।</li>
+            <li><strong>Retired <code>gemini-2.0-flash</code> Removed:</strong> Gemini फॉलबैक से बंद हो चुका <code>gemini-2.0-flash</code> हटाकर <code>["gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"]</code> किया गया।</li>
+            <li><strong>Exact Landed URL Reporting:</strong> <code>navigate</code> और <code>new_tab</code> अब नए खुले टैब का असली <code>title</code> व <code>url</code> लौटाते हैं ताकि LLM कभी झूठा दावा न करे कि साइट खुल गई।</li>
+            <li><strong>Empty <code>read_page</code> Fix:</strong> यदि किसी SPA (Antigravity, Gemini, YouTube आदि) में <code>&lt;main&gt;</code> खाली हो (&lt;80 chars), तो अब <code>document.body</code> और open Shadow DOM से टेक्स्ट पढ़ता है।</li>
+          </ul>
+          <div class="cl-entry-footer">
+            <a class="cl-btn cl-btn-dl" href="./downloads/trisha-voice-typing-extension-v3.5.1.zip" download="trisha-voice-typing-extension-v3.5.1.zip">⬇ Download v3.5.1 .zip</a>
+            <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/tag/v3.5.1" target="_blank" rel="noopener">Release Notes ↗</a>
+          </div>
+        </article>
+
         <!-- v3.5.0 -->
-        <article id="v3.5.0" class="cl-entry is-latest" data-type="major feature fix">
+        <article id="v3.5.0" class="cl-entry" data-type="major feature fix">
           <div class="cl-head">
             <div class="cl-title-row">
               <span class="cl-ver">v3.5.0</span>
-              <span class="cl-badge cl-major">Planner • Latest</span>
+              <span class="cl-badge cl-major">Planner</span>
               <span class="cl-date">2026-12-22</span>
+              <span class="cl-hash">0fd65d3</span>
             </div>
           </div>
           <h2>Long-Horizon Planner &amp; Checklist Engine (Google Cloud, AWS, Stripe Ready)</h2>
@@ -90,7 +113,7 @@
             <li><strong>Side Panel Plan Card &amp; 12k <code>read_page</code>:</strong> हर स्टेप की स्थिति (<code>✓</code>, <code>●</code>, <code>○</code>, <code>⚠</code>) लाइव साइड पैनल में दिखती है और बड़े कंसोल पेज पूरा पढ़ा जा सकता है।</li>
           </ul>
           <div class="cl-entry-footer">
-            <a class="cl-btn cl-btn-dl" href="./downloads/trisha-voice-typing-extension-v3.5.0.zip" download="trisha-voice-typing-extension-v3.5.0.zip">⬇ Download v3.5.0 .zip</a>
+            <a class="cl-btn cl-btn-dl" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/download/v3.5.0/trisha-voice-typing-extension-v3.5.0.zip">⬇ Download v3.5.0 .zip</a>
             <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/tag/v3.5.0" target="_blank" rel="noopener">Release Notes ↗</a>
           </div>
         </article>
@@ -501,11 +524,11 @@
 
   <footer class="footer wrap">
     <div>
-      <strong>Trisha Voice Typing &amp; Browser Agent</strong> • Complete Changelog (v1.0.0 – v3.5.0)
+      <strong>Trisha Voice Typing &amp; Browser Agent</strong> • Complete Changelog (v1.0.0 – v3.5.1)
     </div>
     <div class="footer-links">
       <a href="./index.html">Home</a>
-      <a href="./downloads/trisha-voice-typing-extension-v3.5.0.zip" download="trisha-voice-typing-extension-v3.5.0.zip">Download v3.5.0 .zip</a>
+      <a href="./downloads/trisha-voice-typing-extension-v3.5.1.zip" download="trisha-voice-typing-extension-v3.5.1.zip">Download v3.5.1 .zip</a>
       <a href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension" target="_blank" rel="noopener">Source Code</a>
       <a href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases" target="_blank" rel="noopener">All Releases</a>
     </div>
