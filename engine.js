@@ -37,6 +37,12 @@ let phase = 0;
 let tSec = 0;
 let lastTs = 0;
 
+// Echo-guard & duplicate-phrase guard (prevents double-agent / self-replying loops!)
+let ttsCooldownUntil = 0;
+let lastHeardText = "";
+let lastHeardAt = 0;
+let sidePanelMicActive = false;
+
 // ---------- Google Gemini Natural Voice (TTS) ----------
 // Declared at module scope so recognition.onresult echo-guard ALWAYS sees currentTtsSource!
 const TTS_API_BASE = "https://generativelanguage.googleapis.com/v1beta";
@@ -117,6 +123,12 @@ function extractPcm16(raw) {
   return { floats, rate };
 }
 
+function isTtsBusy() {
+  return Boolean(currentTtsSource) ||
+    Boolean(window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) ||
+    Date.now() < ttsCooldownUntil;
+}
+
 function stopCurrentTts() {
   if (currentTtsSource) {
     try { currentTtsSource.stop(); } catch {}
@@ -134,6 +146,10 @@ function fallbackBrowserSpeak(text) {
     const u = new SpeechSynthesisUtterance(text);
     u.lang = /[\u0900-\u097F]/.test(text) ? "hi-IN" : state.language || "en-IN";
     u.rate = 1.03;
+    u.onstart = () => { ttsCooldownUntil = Date.now() + 60000; };
+    u.onend = () => { ttsCooldownUntil = Date.now() + 1500; };
+    u.onerror = () => { ttsCooldownUntil = Date.now() + 800; };
+    ttsCooldownUntil = Date.now() + 1500;
     window.speechSynthesis.speak(u);
   } catch {}
 }
@@ -189,8 +205,10 @@ async function speakWithGemini(text, apiKey, voiceName, style) {
     src.buffer = buf;
     src.connect(ttsAudioCtx.destination);
     currentTtsSource = src;
+    ttsCooldownUntil = Date.now() + Math.max(2000, Math.round((floats.length / rate) * 1000) + 1500);
     src.onended = () => {
       if (currentTtsSource === src) currentTtsSource = null;
+      ttsCooldownUntil = Date.now() + 1500;
     };
     src.start(0);
   } catch (e) {
@@ -404,11 +422,15 @@ async function startAll() {
         else interim += t;
       }
       if (state.appMode === "agent") {
-        // Ignore Trisha's own TTS voice so she doesn't trigger commands on herself!
-        if (currentTtsSource) return;
-        // In "Hey Trisha" mode, forward speech even when NO typing box is focused!
-        if (finalChunk.trim()) {
-          post({ type: "global:agentHeard", text: finalChunk.trim() });
+        // Prevent double-mic (when Side Panel 🎙️ is recording) & self-echo (TTS / speaker tail)!
+        if (sidePanelMicActive || isTtsBusy()) return;
+        const heard = finalChunk.trim();
+        if (heard) {
+          const norm = heard.toLowerCase();
+          if (norm === lastHeardText && Date.now() - lastHeardAt < 2800) return;
+          lastHeardText = norm;
+          lastHeardAt = Date.now();
+          post({ type: "global:agentHeard", text: heard });
         }
         return;
       }
@@ -504,6 +526,10 @@ chrome.runtime.onMessage.addListener((msg) => {
 
   if (msg.type === "global:speak" && msg.text) {
     speakWithGemini(msg.text, msg.apiKey || "", msg.voice || "Kore", msg.style || "");
+  }
+
+  if (msg.type === "global:sidePanelMic") {
+    sidePanelMicActive = Boolean(msg.active);
   }
 });
 

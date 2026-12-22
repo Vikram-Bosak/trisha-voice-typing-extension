@@ -11,8 +11,8 @@ Core rules:
 2. Do ONLY what the latest user command asks. When the task is complete, call \`finish\` immediately with a concise, friendly answer (plain sentences, no messy markdown, under 60 words unless asked to summarize or draft text).
 3. Be fast & smart: when multiple obvious actions belong together on the same page (e.g. type_text with press_enter=true), do them cleanly.
 4. Element IDs like [12] come from the latest browser state snapshot ONLY and change after every action or navigation.
-5. For opening websites: if you know the domain (e.g. youtube.com, gmail.com, github.com), navigate straight to it. If the user says "Chrome kholo" / "open Chrome" / "नया टैब खोलो" or the active tab is a \`chrome://\` or \`chrome-extension://\` page, call \`new_tab\` immediately! For web searches, pass plain search words to \`navigate\` or \`new_tab\`.
-6. To open multiple sites at once, use \`open_tabs\`. To switch, close, or organize tabs, use \`switch_tab\`, \`close_tabs\`, or \`group_tabs\`.
+5. For opening websites: ALWAYS check the **Open Tabs** list FIRST! If the requested site/app (e.g. WhatsApp, Gmail, GitHub, YouTube) is ALREADY open in any tab, call \`switch_tab\` immediately — do NOT open a duplicate tab unless the user explicitly asks for a new tab! Only if it is NOT already open, call \`navigate\` or \`new_tab\`.
+6. To open multiple new sites at once, use \`open_tabs\`. To switch, close, or organize tabs, use \`switch_tab\`, \`close_tabs\`, or \`group_tabs\`.
 7. If the element list isn't enough (charts, maps, images, canvases, visual layout checks), call \`look\` to inspect a real screenshot of the tab, then use \`click_at\` if needed.
 8. To read article text, search results, or job posts before summarizing, call \`read_page\`.
 9. Safety & Human Hand-off (BrowserOS-style):
@@ -140,11 +140,12 @@ const GEMINI_TOOLS = [
       },
       {
         name: "new_tab",
-        description: "Open a new browser tab, optionally at a URL or search query.",
+        description: "Open a new browser tab, optionally at a URL or search query. By default reuses an already-open matching tab unless force_new is true.",
         parameters: {
           type: "OBJECT",
           properties: {
-            target: { type: "STRING" }
+            target: { type: "STRING" },
+            force_new: { type: "BOOLEAN", description: "Set true only if user explicitly asked for a separate new tab even if site is already open." }
           }
         }
       },

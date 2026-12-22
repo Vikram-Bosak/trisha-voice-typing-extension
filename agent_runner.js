@@ -6,6 +6,8 @@ const AGENT_IDLE_DETACH_MS = 8000;
 
 let agentRunning = false;
 let agentStopRequested = false;
+let agentRunSeq = 0;
+let agentAbortController = null;
 let agentPendingConfirm = null;
 let agentAttachedTabs = new Map();
 let agentModelCache = { tag: "", model: "" };
@@ -156,10 +158,48 @@ async function agentWaitLoad(tabId, timeoutMs = 9000) {
 }
 
 async function agentGetTabs() {
-  const tab = await agentActiveTab();
-  const winId = tab ? tab.windowId : undefined;
-  const tabs = await chrome.tabs.query(winId != null ? { windowId: winId } : {});
-  return { tabs, activeId: tab ? tab.id : null };
+  const active = await agentActiveTab();
+  // Query ALL normal Chrome windows so already-open tabs (e.g. WhatsApp in another window) are always visible!
+  const all = await chrome.tabs.query({});
+  const tabs = all.filter((t) => !agentIsProtectedTab(t));
+  return { tabs, activeId: active ? active.id : null };
+}
+
+function findMatchingOpenTab(tabs, targetUrlOrQuery) {
+  const raw = String(targetUrlOrQuery || "").trim().toLowerCase();
+  if (!raw || raw.startsWith("chrome://")) return null;
+  let wantedHost = "";
+  let wantedKeyword = "";
+  try {
+    const u = new URL(toUrl(raw));
+    wantedHost = u.hostname.toLowerCase().replace(/^www\./, "");
+    // Ignore generic Google search URLs for host matching (unless user searched exact open page)
+    if (wantedHost === "google.com" && u.pathname.startsWith("/search")) {
+      wantedHost = "";
+      wantedKeyword = (u.searchParams.get("q") || "").toLowerCase().trim();
+    } else {
+      const parts = wantedHost.split(".");
+      wantedKeyword = parts.length >= 2 ? parts[parts.length - 2] : wantedHost;
+    }
+  } catch {
+    wantedKeyword = raw;
+  }
+
+  for (const t of tabs) {
+    const tUrl = (t.url || "").toLowerCase();
+    const tTitle = (t.title || "").toLowerCase();
+    if (!tUrl || agentIsProtectedTab(t)) continue;
+    try {
+      const th = new URL(tUrl).hostname.toLowerCase().replace(/^www\./, "");
+      if (wantedHost && (th === wantedHost || th.endsWith("." + wantedHost) || wantedHost.endsWith("." + th))) {
+        return t;
+      }
+    } catch {}
+    if (wantedKeyword && wantedKeyword.length >= 4 && (tTitle.includes(wantedKeyword) || tUrl.includes(wantedKeyword))) {
+      return t;
+    }
+  }
+  return null;
 }
 
 async function agentBuildState(activeTab) {
@@ -269,63 +309,83 @@ async function agentGetElementBox(tabId, id) {
   return res ? res.result : null;
 }
 
-async function agentMouseClick(tabId, x, y) {
-  await agentShowCursorRipple(tabId, x, y, "click");
-  // Smooth human-like mouse glide via CDP before clicking
-  const steps = 6;
+async function agentMouseClick(tabId, x, y, label = "Click") {
   const sx = agentLastMouse.x;
   const sy = agentLastMouse.y;
+  // Show real visible SVG arrow smoothly gliding BEFORE the click lands!
+  await agentShowCursorRipple(tabId, x, y, "click", label, sx, sy);
+  // Smooth human-like mouse glide via CDP so real :hover states fire live
+  const steps = 10;
   for (let i = 1; i <= steps; i++) {
     const t = i / steps;
     const ease = 1 - Math.pow(1 - t, 2);
     const cx = sx + (x - sx) * ease;
     const cy = sy + (y - sy) * ease;
     await agentCdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", x: cx, y: cy });
-    await new Promise((r) => setTimeout(r, 18));
+    await new Promise((r) => setTimeout(r, 20));
   }
   agentLastMouse = { x, y };
   await agentCdp(tabId, "Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
   await agentCdp(tabId, "Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
 }
 
-// BrowserOS-style visual gliding cursor + click ripple so the user can watch every action live!
-async function agentShowCursorRipple(tabId, x, y, kind = "click") {
+// Real-time visible SVG mouse pointer arrow + action badge + click ripple so the user can watch every move live!
+async function agentShowCursorRipple(tabId, x, y, kind = "click", badgeText = "", fromX = null, fromY = null) {
+  const startX = typeof fromX === "number" ? fromX : agentLastMouse.x;
+  const startY = typeof fromY === "number" ? fromY : agentLastMouse.y;
+  agentLastMouse = { x, y };
   try {
     await chrome.scripting.executeScript({
       target: { tabId },
-      func: (px, py, k) => {
-        // Persistent glowing virtual cursor pointer
+      func: (px, py, k, badge, sx, sy) => {
+        const root = document.documentElement || document.body;
+        if (!root) return;
         let cur = document.getElementById("trisha-virtual-cursor");
         if (!cur) {
           cur = document.createElement("div");
           cur.id = "trisha-virtual-cursor";
           cur.style.cssText =
-            "position:fixed;left:200px;top:140px;width:18px;height:18px;border-radius:50%;" +
-            "background:radial-gradient(circle,#60a5fa 0%,#2563eb 70%);border:2px solid #fff;" +
-            "box-shadow:0 0 16px rgba(37,99,235,0.9);pointer-events:none;z-index:2147483646;" +
-            "transform:translate(-50%,-50%);transition:left 0.24s ease-out,top 0.24s ease-out;";
-          (document.documentElement || document.body).appendChild(cur);
+            "position:fixed;left:0;top:0;width:0;height:0;pointer-events:none;z-index:2147483647;" +
+            `transform:translate3d(${sx}px,${sy}px,0);` +
+            "transition:transform 0.36s cubic-bezier(0.22,1,0.36,1),opacity 0.25s ease;opacity:1;";
+          cur.innerHTML =
+            '<svg width="30" height="30" viewBox="0 0 28 28" style="display:block;filter:drop-shadow(0 3px 8px rgba(37,99,235,0.75));">' +
+            '<path d="M2 2 L2 22 L8 16.5 L12.5 25 L16 23.2 L11.5 14.8 L20 14.8 Z" fill="#2563EB" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round"/></svg>' +
+            '<span id="trisha-cursor-tag" style="position:absolute;left:22px;top:18px;white-space:nowrap;' +
+            'background:rgba(15,23,42,0.92);color:#fff;border:1px solid rgba(96,165,250,0.75);' +
+            'font:600 11px/1.2 -apple-system,Segoe UI,Roboto,sans-serif;padding:3px 8px;border-radius:999px;' +
+            'box-shadow:0 4px 12px rgba(0,0,0,0.35);">Trisha</span>';
+          root.appendChild(cur);
+          // Force layout reflow so the VERY FIRST glide animates visibly from (sx, sy) -> (px, py)!
+          void cur.offsetWidth;
         }
-        cur.style.left = `${px}px`;
-        cur.style.top = `${py}px`;
+        const tag = document.getElementById("trisha-cursor-tag");
+        if (tag) {
+          const fallback = k === "hover" ? "Hovering" : k === "scroll" ? "Scrolling" : k === "type" ? "Typing…" : k === "arrive" ? "Active tab" : "Clicking";
+          tag.textContent = badge ? String(badge).slice(0, 26) : fallback;
+        }
+        cur.style.opacity = "1";
+        cur.style.transform = `translate3d(${px}px,${py}px,0)`;
         clearTimeout(window.__trishaCurFade);
-        window.__trishaCurFade = setTimeout(() => { cur && cur.remove(); }, 3000);
+        window.__trishaCurFade = setTimeout(() => {
+          if (cur) { cur.style.opacity = "0"; setTimeout(() => cur.remove(), 300); }
+        }, 7000);
 
         const ring = document.createElement("div");
-        const color = k === "hover" ? "#7C3AED" : "#2563EB";
+        const color = k === "hover" ? "#7C3AED" : k === "scroll" ? "#10B981" : "#2563EB";
         ring.style.cssText =
-          `position:fixed;left:${px}px;top:${py}px;width:14px;height:14px;border-radius:50%;` +
+          `position:fixed;left:${px}px;top:${py}px;width:16px;height:16px;border-radius:50%;` +
           `border:3px solid ${color};background:rgba(37,99,235,0.22);pointer-events:none;` +
-          `z-index:2147483645;transform:translate(-50%,-50%) scale(0.6);opacity:1;` +
-          `transition:transform 0.45s cubic-bezier(0.22,1,0.36,1),opacity 0.45s ease;`;
-        (document.documentElement || document.body).appendChild(ring);
+          `z-index:2147483646;transform:translate(-50%,-50%) scale(0.5);opacity:1;` +
+          `transition:transform 0.48s cubic-bezier(0.22,1,0.36,1),opacity 0.48s ease;`;
+        root.appendChild(ring);
         requestAnimationFrame(() => {
-          ring.style.transform = "translate(-50%,-50%) scale(2.8)";
+          ring.style.transform = "translate(-50%,-50%) scale(3.1)";
           ring.style.opacity = "0";
         });
-        setTimeout(() => ring.remove(), 520);
+        setTimeout(() => ring.remove(), 550);
       },
-      args: [x, y, kind]
+      args: [x, y, kind, badgeText, startX, startY]
     });
   } catch {}
 }
@@ -365,6 +425,11 @@ function agentAnswerConfirm(allow) {
 
 function agentStopNow() {
   agentStopRequested = true;
+  agentRunSeq += 1;
+  if (agentAbortController) {
+    try { agentAbortController.abort(); } catch {}
+    agentAbortController = null;
+  }
   agentAnswerConfirm(false);
 }
 
@@ -438,9 +503,21 @@ async function agentExecTool(name, args, hooks) {
         const ok = await hooks.askConfirm(tabId, `Open "${url}"? (Site Firewall: Ask)`);
         if (!ok) return { result: "User blocked navigation to this site." };
       }
+      // Smart tab reuse: if this site (e.g. WhatsApp/Gmail/GitHub) is ALREADY open in any tab, switch straight to it!
+      const { tabs: allOpen } = await agentGetTabs();
+      const existingMatch = findMatchingOpenTab(allOpen, args.target);
+      if (existingMatch) {
+        await chrome.tabs.update(existingMatch.id, { active: true });
+        await chrome.windows.update(existingMatch.windowId, { focused: true });
+        await new Promise((r) => setTimeout(r, 250));
+        if (agentIsScriptable(existingMatch.url)) {
+          await agentShowCursorRipple(existingMatch.id, 340, 220, "arrive", `Switched: ${(existingMatch.title || "").slice(0, 18)}`);
+        }
+        return { result: `Switched to already-open tab "${existingMatch.title || existingMatch.url}" instead of opening a duplicate.` };
+      }
       if (tabId == null || agentIsProtectedTab(activeTab) || !/^https?:\/\//i.test(activeTab.url || "")) {
         const c = await chrome.tabs.create({ url, active: true });
-        await agentAddTabToGroup(c.id, hooks.useAgentTabGroup);
+        if (hooks.useAgentTabGroup) await agentAddTabToGroup(c.id, true);
         await agentWaitLoad(c.id);
         return { result: `Opened ${url} in a new tab.` };
       }
@@ -460,7 +537,7 @@ async function agentExecTool(name, args, hooks) {
         if (!ok) return { result: "User cancelled this action." };
       }
       try {
-        await agentMouseClick(tabId, box.x, box.y);
+        await agentMouseClick(tabId, box.x, box.y, `Click: ${String(box.label || "").slice(0, 14)}`);
       } catch {
         await chrome.scripting.executeScript({
           target: { tabId },
@@ -496,7 +573,7 @@ async function agentExecTool(name, args, hooks) {
       const text = String(args.text || "");
       const clearFirst = args.clear_first !== false;
       try {
-        await agentMouseClick(tabId, box.x, box.y);
+        await agentMouseClick(tabId, box.x, box.y, `Type: ${text.slice(0, 14)}`);
         await new Promise((r) => setTimeout(r, 120));
         if (clearFirst) {
           await agentDispatchKey(tabId, "Control+A");
@@ -576,6 +653,7 @@ async function agentExecTool(name, args, hooks) {
     }
     case "scroll": {
       if (tabId == null) return { error: "No active tab." };
+      await agentShowCursorRipple(tabId, 520, args.direction === "up" ? 220 : 480, "scroll", `Scroll ${args.direction || "down"}`);
       await chrome.scripting.executeScript({
         target: { tabId },
         func: (dir) => {
@@ -619,8 +697,22 @@ async function agentExecTool(name, args, hooks) {
       return { result: "Reloaded." };
     case "new_tab": {
       const url = args.target ? toUrl(args.target) : "chrome://newtab/";
+      // Reuse already-open tab unless user explicitly asked for force_new!
+      if (args.target && !args.force_new) {
+        const { tabs: allOpen } = await agentGetTabs();
+        const existingMatch = findMatchingOpenTab(allOpen, args.target);
+        if (existingMatch) {
+          await chrome.tabs.update(existingMatch.id, { active: true });
+          await chrome.windows.update(existingMatch.windowId, { focused: true });
+          await new Promise((r) => setTimeout(r, 250));
+          if (agentIsScriptable(existingMatch.url)) {
+            await agentShowCursorRipple(existingMatch.id, 340, 220, "arrive", `Switched: ${(existingMatch.title || "").slice(0, 18)}`);
+          }
+          return { result: `Switched to already-open tab "${existingMatch.title || existingMatch.url}" (no duplicate opened).` };
+        }
+      }
       const c = await chrome.tabs.create({ url, active: true });
-      await agentAddTabToGroup(c.id, hooks.useAgentTabGroup);
+      if (hooks.useAgentTabGroup) await agentAddTabToGroup(c.id, true);
       if (args.target) await agentWaitLoad(c.id);
       return { result: `Opened new tab at ${url}` };
     }
@@ -757,6 +849,10 @@ async function agentExecTool(name, args, hooks) {
       if (!t) return { error: `No tab at index ${args.index}` };
       await chrome.tabs.update(t.id, { active: true });
       await chrome.windows.update(t.windowId, { focused: true });
+      await new Promise((r) => setTimeout(r, 260));
+      if (agentIsScriptable(t.url)) {
+        await agentShowCursorRipple(t.id, 360, 220, "arrive", "Switched here");
+      }
       return { result: `Switched to [${args.index}] "${t.title}"` };
     }
     case "close_tabs": {
@@ -852,6 +948,7 @@ async function runOpenAICompatAgent(cmd, opts, hooks, sessionRecord) {
 
     const res = await fetch(`${baseUrl}/chat/completions`, {
       method: "POST",
+      signal: opts.signal,
       headers,
       body: JSON.stringify({
         model,
@@ -972,8 +1069,13 @@ async function runTrishaBrowserAgent(commandText, opts, hooks) {
 
   if (agentRunning) {
     agentStopNow();
-    await new Promise((r) => setTimeout(r, 250));
+    await new Promise((r) => setTimeout(r, 120));
   }
+
+  const myRunId = ++agentRunSeq;
+  const controller = new AbortController();
+  agentAbortController = controller;
+  const isStale = () => agentStopRequested || myRunId !== agentRunSeq;
 
   agentRunning = true;
   agentStopRequested = false;
@@ -991,9 +1093,10 @@ async function runTrishaBrowserAgent(commandText, opts, hooks) {
   try {
     // Route non-Gemini providers through the universal OpenAI-compatible loop!
     if (provider !== "gemini") {
-      const reply = await runOpenAICompatAgent(cmd, { ...opts, provider }, hooks, sessionRecord);
+      const reply = await runOpenAICompatAgent(cmd, { ...opts, provider, signal: controller.signal }, hooks, sessionRecord);
+      if (myRunId !== agentRunSeq) return "";
       sessionRecord.reply = reply;
-      sessionRecord.status = agentStopRequested ? "stopped" : "done";
+      sessionRecord.status = isStale() ? "stopped" : "done";
       agentSaveSession(sessionRecord);
       agentHistory = [...agentHistory.slice(-5), cmd];
       hooks.onReply(reply);
@@ -1024,7 +1127,7 @@ async function runTrishaBrowserAgent(commandText, opts, hooks) {
     let finalReply = "";
 
     for (let step = 1; step <= maxSteps; step++) {
-      if (agentStopRequested) {
+      if (isStale()) {
         finalReply = "Stopped.";
         break;
       }
@@ -1040,6 +1143,7 @@ async function runTrishaBrowserAgent(commandText, opts, hooks) {
           `${AGENT_API_BASE}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(opts.apiKey)}`,
           {
             method: "POST",
+            signal: controller.signal,
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               systemInstruction: { parts: [{ text: buildEffectiveSystemPrompt(opts.userMemory) }] },
@@ -1139,14 +1243,16 @@ async function runTrishaBrowserAgent(commandText, opts, hooks) {
       });
     }
 
-    if (!finalReply) finalReply = "Done.";
+      if (myRunId !== agentRunSeq) return "";
+      if (!finalReply) finalReply = "Done.";
     sessionRecord.reply = finalReply;
-    sessionRecord.status = agentStopRequested ? "stopped" : "done";
+    sessionRecord.status = isStale() ? "stopped" : "done";
     agentSaveSession(sessionRecord);
     agentHistory = [...agentHistory.slice(-5), cmd];
     hooks.onReply(finalReply);
     return finalReply;
   } catch (e) {
+    if (myRunId !== agentRunSeq || (e && e.name === "AbortError")) return "";
     const err = String((e && e.message) || e);
     sessionRecord.reply = err;
     sessionRecord.status = "error";
@@ -1154,6 +1260,9 @@ async function runTrishaBrowserAgent(commandText, opts, hooks) {
     hooks.onStatus("warning", "Error", err.slice(0, 140));
     return err;
   } finally {
-    agentRunning = false;
+    if (myRunId === agentRunSeq) {
+      agentRunning = false;
+      agentAbortController = null;
+    }
   }
 }

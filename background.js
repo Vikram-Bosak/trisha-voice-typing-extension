@@ -33,7 +33,7 @@ const DEFAULTS = {
   geminiVoice: "Kore",    // Natural Gemini TTS voice (same default as trisha-voice-agent)
   voiceStyle: "Speak warmly and naturally in Hindi or English matching the message",
   maxSteps: 16,
-  useAgentTabGroup: true,
+  useAgentTabGroup: false, // Off by default so tabs stay normal (don't force into one purple group!)
   openPanelOnActionClick: false, // Nanobrowser mode: clicking toolbar icon opens Side Panel directly
   safetyMode: "ask",       // Nanobrowser: "ask" (confirm risky) | "auto" (run freely)
   userMemory: "",          // Nanobrowser: personal instructions remembered in every task
@@ -79,6 +79,10 @@ let sessionCopyTimer = null;
 let agentAwakeUntil = 0;
 let agentAskingQuestion = false;
 let lastActiveWindowId = null;
+let sidePanelMicActive = false;
+let activeDispatchSeq = 0;
+let lastVoiceCmd = { text: "", at: 0 };
+let lastAgentReply = { text: "", at: 0 };
 let activityState = {
   running: false,
   status: "idle",
@@ -333,8 +337,24 @@ function speakViaEngine(text) {
 
 async function handleAgentVoiceInput(rawText) {
   if (!settings.enabled || settings.muted || settings.appMode !== "agent") return;
+  if (sidePanelMicActive) return; // Side panel mic owns this turn — never double-trigger!
   const text = String(rawText || "").trim();
   if (!text) return;
+
+  // Drop self-echo from Trisha's own speaker output (prevents two-agent conversation loop!)
+  const lowText = text.toLowerCase();
+  if (lastAgentReply.text && Date.now() - lastAgentReply.at < 12000) {
+    const lowRep = lastAgentReply.text.toLowerCase();
+    if (lowText.length >= 8 && (lowRep.includes(lowText) || lowText.includes(lowRep.slice(0, Math.min(28, lowRep.length))))) {
+      return;
+    }
+  }
+
+  // Deduplicate identical phrase heard twice within 3s
+  if (lowText === lastVoiceCmd.text && Date.now() - lastVoiceCmd.at < 3000) {
+    return;
+  }
+  lastVoiceCmd = { text: lowText, at: Date.now() };
 
   // Answer pending confirmation / hand-off by voice ("yes" / "haan" / "no" / "nahi")
   if (agentAskingQuestion) {
@@ -444,6 +464,10 @@ async function dispatchAgentCommand(command, extraOpts = {}) {
     return;
   }
 
+  // Unique run token: if a newer command starts, this older run can NEVER emit UI updates or speak!
+  const mySeq = ++activeDispatchSeq;
+  const isCurrent = () => mySeq === activeDispatchSeq;
+
   agentAwakeUntil = Date.now() + 30000;
   activityState = {
     running: true,
@@ -473,15 +497,17 @@ async function dispatchAgentCommand(command, extraOpts = {}) {
       siteRules: Array.isArray(settings.siteRules) ? settings.siteRules : [],
       userMemory: settings.userMemory || "",
       attachedImage: extraOpts.attachedImage || null,
-      useAgentTabGroup: settings.useAgentTabGroup !== false
+      useAgentTabGroup: Boolean(settings.useAgentTabGroup)
     },
     {
       onModel: (prov, mod) => {
+        if (!isCurrent()) return;
         activityState.provider = prov;
         activityState.model = mod;
         emitActivity();
       },
       onStep: (entry, step, maxSteps) => {
+        if (!isCurrent()) return;
         activityState.step = step;
         activityState.maxSteps = maxSteps;
         const idx = activityState.steps.findIndex((s) => s.step === entry.step && s.tool === entry.tool && s.ts === entry.ts);
@@ -490,6 +516,7 @@ async function dispatchAgentCommand(command, extraOpts = {}) {
         emitActivity();
       },
       onStatus: (mode, text, detail) => {
+        if (!isCurrent()) return;
         if (mode === "warning" && text === "Error") {
           activityState.running = false;
           activityState.status = "error";
@@ -499,7 +526,9 @@ async function dispatchAgentCommand(command, extraOpts = {}) {
         pushPill(mode, text, detail);
       },
       onReply: (reply) => {
+        if (!isCurrent()) return;
         agentAwakeUntil = Date.now() + 30000;
+        lastAgentReply = { text: String(reply || ""), at: Date.now() };
         activityState.running = false;
         activityState.status = agentStopRequested ? "stopped" : "done";
         activityState.reply = reply;
@@ -689,10 +718,15 @@ async function openOrFocusGlobalMicTab() {
     await chrome.storage.local.set({ muted: false });
   }
 
-  // Check if engine tab already exists — NEVER steal active focus away from the user's tab if already running!
+  // Close any duplicate engine.html tabs so ONLY ONE mic/TTS engine can ever run!
   const existing = await chrome.tabs.query({ url: ENGINE_URL });
   if (existing && existing.length > 0) {
     globalMicTabId = existing[0].id;
+    for (const extra of existing.slice(1)) {
+      if (extra.id != null) {
+        try { await chrome.tabs.remove(extra.id); } catch {}
+      }
+    }
     await chrome.tabs.update(globalMicTabId, { pinned: true, active: !globalMicReady });
     syncGlobalMic();
     return globalMicTabId;
@@ -1002,8 +1036,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   if (msg.type === "trisha:stopAgent") {
+    activeDispatchSeq += 1;
     agentAwakeUntil = 0;
     agentStopNow();
+    sendResponse({ ok: true });
+    return false;
+  }
+
+  if (msg.type === "trisha:sidePanelMic") {
+    sidePanelMicActive = Boolean(msg.active);
+    if (globalMicTabId != null) {
+      chrome.tabs.sendMessage(globalMicTabId, { type: "global:sidePanelMic", active: sidePanelMicActive }).catch(() => {});
+    }
     sendResponse({ ok: true });
     return false;
   }

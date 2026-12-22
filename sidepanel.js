@@ -321,12 +321,16 @@ function renderSlashMenu(val) {
 }
 
 function stopVoice() {
+  const wasListening = isListening || Boolean(recognition);
   isListening = false;
   voiceBtn.classList.remove("listening");
   if (recognition) {
     const r = recognition;
     recognition = null;
     try { r.onend = null; r.abort(); } catch {}
+  }
+  if (wasListening) {
+    chrome.runtime.sendMessage({ type: "trisha:sidePanelMic", active: false }).catch(() => {});
   }
 }
 
@@ -348,6 +352,8 @@ function startVoice() {
     isListening = true;
     voiceBtn.classList.add("listening");
     statusLine.textContent = "Listening — boliye…";
+    // Mute background engine mic while Side Panel mic listens so ONLY ONE agent runs!
+    chrome.runtime.sendMessage({ type: "trisha:sidePanelMic", active: true }).catch(() => {});
   };
   recognition.onresult = (ev) => {
     let interim = "";
