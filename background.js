@@ -55,6 +55,32 @@ let sessionCopyBuffer = "";
 let sessionCopyTimer = null;
 let agentAwakeUntil = 0;
 let agentAskingQuestion = false;
+let activityState = {
+  running: false,
+  status: "idle",
+  command: "",
+  provider: "",
+  model: "",
+  step: 0,
+  maxSteps: 16,
+  steps: [],
+  reply: "",
+  pendingPrompt: null
+};
+
+function emitActivity() {
+  chrome.runtime.sendMessage({ type: "activity:update", activity: activityState }).catch(() => {});
+}
+
+async function openActivitySidebar() {
+  if (!chrome.sidePanel || !chrome.sidePanel.open) return;
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (tab && tab.windowId != null) {
+      await chrome.sidePanel.open({ windowId: tab.windowId });
+    }
+  } catch {}
+}
 
 async function loadSettings() {
   const stored = await chrome.storage.local.get([...Object.keys(DEFAULTS), "lastCopiedText", "clipHistory"]);
@@ -248,6 +274,19 @@ async function dispatchAgentCommand(command) {
   }
 
   agentAwakeUntil = Date.now() + 30000;
+  activityState = {
+    running: true,
+    status: "running",
+    command,
+    provider,
+    model: model || "auto",
+    step: 0,
+    maxSteps: settings.maxSteps || 16,
+    steps: [],
+    reply: "",
+    pendingPrompt: null
+  };
+  emitActivity();
   updateBadge();
 
   await runTrishaBrowserAgent(
@@ -262,11 +301,35 @@ async function dispatchAgentCommand(command) {
       useAgentTabGroup: settings.useAgentTabGroup !== false
     },
     {
+      onModel: (prov, mod) => {
+        activityState.provider = prov;
+        activityState.model = mod;
+        emitActivity();
+      },
+      onStep: (entry, step, maxSteps) => {
+        activityState.step = step;
+        activityState.maxSteps = maxSteps;
+        const idx = activityState.steps.findIndex((s) => s.step === entry.step && s.tool === entry.tool && s.ts === entry.ts);
+        if (idx >= 0) activityState.steps[idx] = { ...entry };
+        else activityState.steps.push({ ...entry });
+        emitActivity();
+      },
       onStatus: (mode, text, detail) => {
+        if (mode === "warning" && text === "Error") {
+          activityState.running = false;
+          activityState.status = "error";
+          activityState.reply = detail || "Error";
+          emitActivity();
+        }
         pushPill(mode, text, detail);
       },
       onReply: (reply) => {
         agentAwakeUntil = Date.now() + 30000;
+        activityState.running = false;
+        activityState.status = agentStopRequested ? "stopped" : "done";
+        activityState.reply = reply;
+        activityState.pendingPrompt = null;
+        emitActivity();
         pushPill("typing", "Trisha", reply, { lingerMs: Math.min(16000, Math.max(4500, 3500 + reply.length * 50)) });
         if (settings.speakReplies && globalMicTabId != null) {
           chrome.tabs.sendMessage(globalMicTabId, { type: "global:speak", text: reply }).catch(() => {});
@@ -279,10 +342,16 @@ async function dispatchAgentCommand(command) {
       },
       askConfirm: async (tabId, question) => {
         agentAskingQuestion = true;
+        activityState.status = "waiting";
+        activityState.pendingPrompt = { title: "Needs your OK", text: question };
+        emitActivity();
         pushPill("warning", "Needs your OK", question, { confirmButtons: true });
         return new Promise((resolve) => {
           agentPendingConfirm = (allow) => {
             agentAskingQuestion = false;
+            activityState.status = "running";
+            activityState.pendingPrompt = null;
+            emitActivity();
             pushPill("typing", allow ? "Continuing…" : "Skipped", "");
             resolve(allow);
           };
@@ -297,6 +366,9 @@ async function dispatchAgentCommand(command) {
       },
       askHandoff: async (tabId, message) => {
         agentAskingQuestion = true;
+        activityState.status = "waiting";
+        activityState.pendingPrompt = { title: "Your turn (Login/CAPTCHA)", text: message };
+        emitActivity();
         pushPill("warning", "Your turn (Login/CAPTCHA)", message, { confirmButtons: true });
         if (settings.speakReplies && globalMicTabId != null) {
           chrome.tabs.sendMessage(globalMicTabId, { type: "global:speak", text: message }).catch(() => {});
@@ -304,6 +376,9 @@ async function dispatchAgentCommand(command) {
         return new Promise((resolve) => {
           agentPendingConfirm = (allow) => {
             agentAskingQuestion = false;
+            activityState.status = "running";
+            activityState.pendingPrompt = null;
+            emitActivity();
             pushPill("typing", allow ? "Resuming…" : "Cancelled", "");
             resolve(allow);
           };
@@ -580,8 +655,11 @@ chrome.commands.onCommand.addListener(async (command) => {
     const nextMode = settings.appMode === "agent" ? "typing" : "agent";
     await saveSettings({ appMode: nextMode });
     if (nextMode === "agent") {
+      await openActivitySidebar();
       await openOrFocusGlobalMicTab();
     }
+  } else if (command === "open-sidebar") {
+    await openActivitySidebar();
   } else if (command === "toggle-enabled") {
     await saveSettings({ enabled: !settings.enabled });
   } else if (command === "toggle-mute") {
@@ -613,10 +691,34 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         activeModels,
         lastError,
         lastCopiedText,
-        clipHistory
+        clipHistory,
+        activity: activityState
       });
     });
     return true;
+  }
+
+  if (msg.type === "trisha:openSidebar") {
+    openActivitySidebar().then(() => sendResponse({ ok: true }));
+    return true;
+  }
+
+  if (msg.type === "trisha:clearActivity") {
+    activityState = {
+      running: false,
+      status: "idle",
+      command: "",
+      provider: "",
+      model: "",
+      step: 0,
+      maxSteps: settings.maxSteps || 16,
+      steps: [],
+      reply: "",
+      pendingPrompt: null
+    };
+    emitActivity();
+    sendResponse({ ok: true });
+    return false;
   }
 
   if (msg.type === "trisha:recordClip" && msg.text) {
@@ -663,7 +765,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     const nextMode = msg.appMode === "agent" ? "agent" : "typing";
     saveSettings({ appMode: nextMode }).then(async (s) => {
       if (nextMode === "agent") {
-        // Auto-open the single pinned Global Mic tab so "Hey Trisha" listens across ALL tabs immediately!
+        // Open Live Activity Sidebar + Global Mic tab automatically!
+        await openActivitySidebar();
         await openOrFocusGlobalMicTab();
       } else {
         agentAwakeUntil = 0;

@@ -613,6 +613,7 @@ async function runOpenAICompatAgent(cmd, opts, hooks, sessionRecord) {
   };
   const baseUrl = String(opts.baseUrl || preset.baseUrl || "").replace(/\/+$/, "");
   const model = (opts.model && opts.model !== "auto") ? opts.model : preset.defaultModel;
+  if (hooks.onModel) hooks.onModel(opts.provider, model);
   const apiKey = String(opts.apiKey || "").trim();
 
   if (preset.needsKey && !apiKey) {
@@ -698,6 +699,9 @@ async function runOpenAICompatAgent(cmd, opts, hooks, sessionRecord) {
         break;
       }
 
+      const stepTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      const liveEntry = { step, tool: fnName, args: fnArgs, ts: stepTime, state: "running", outcome: "" };
+      if (hooks.onStep) hooks.onStep(liveEntry, step, maxSteps);
       hooks.onStatus("typing", `Working… (${fnName})`, "");
       let result;
       try {
@@ -712,12 +716,11 @@ async function runOpenAICompatAgent(cmd, opts, hooks, sessionRecord) {
         result = { error: String((e && e.message) || e) };
       }
 
-      sessionRecord.steps.push({
-        step,
-        tool: fnName,
-        args: fnArgs,
-        outcome: (result && (result.result || result.error || (result.compiledCount != null ? `${result.compiledCount} tabs` : "ok"))) || "ok"
-      });
+      const outcomeText = (result && (result.result || result.error || (result.compiledCount != null ? `${result.compiledCount} tabs` : "ok"))) || "ok";
+      liveEntry.state = result && result.error ? "error" : "done";
+      liveEntry.outcome = outcomeText;
+      if (hooks.onStep) hooks.onStep(liveEntry, step, maxSteps);
+      sessionRecord.steps.push({ step, tool: fnName, args: fnArgs, outcome: outcomeText });
 
       if (result && result.__imageBase64) {
         pendingImage = `data:${result.__mimeType || "image/jpeg"};base64,${result.__imageBase64}`;
@@ -795,6 +798,7 @@ async function runTrishaBrowserAgent(commandText, opts, hooks) {
     }
 
     const model = await agentResolveModel(opts.apiKey, opts.model || "auto");
+    if (hooks.onModel) hooks.onModel(provider, model);
     const activeTab = await agentActiveTab();
     const initialState = await agentBuildState(activeTab);
 
@@ -864,6 +868,9 @@ async function runTrishaBrowserAgent(commandText, opts, hooks) {
           finalReply = String((call.args && call.args.reply) || textOut || "Done.");
           break;
         }
+        const stepTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        const liveEntry = { step, tool: call.name, args: call.args || {}, ts: stepTime, state: "running", outcome: "" };
+        if (hooks.onStep) hooks.onStep(liveEntry, step, maxSteps);
         hooks.onStatus("typing", `Working… (${call.name})`, "");
         let result;
         try {
@@ -877,12 +884,11 @@ async function runTrishaBrowserAgent(commandText, opts, hooks) {
         } catch (e) {
           result = { error: String((e && e.message) || e) };
         }
-        sessionRecord.steps.push({
-          step,
-          tool: call.name,
-          args: call.args || {},
-          outcome: (result && (result.result || result.error || (result.compiledCount != null ? `${result.compiledCount} tabs` : "ok"))) || "ok"
-        });
+        const outcomeText = (result && (result.result || result.error || (result.compiledCount != null ? `${result.compiledCount} tabs` : "ok"))) || "ok";
+        liveEntry.state = result && result.error ? "error" : "done";
+        liveEntry.outcome = outcomeText;
+        if (hooks.onStep) hooks.onStep(liveEntry, step, maxSteps);
+        sessionRecord.steps.push({ step, tool: call.name, args: call.args || {}, outcome: outcomeText });
 
         if (result && result.__imageBase64) {
           visionParts.push({ inlineData: { mimeType: result.__mimeType || "image/jpeg", data: result.__imageBase64 } });

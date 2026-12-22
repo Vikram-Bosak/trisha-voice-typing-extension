@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8">
+  <title>Trisha Live Activity</title>
+  <link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="hdr">
+      <div class="brand">
+        <canvas id="orb" width="84" height="84"></canvas>
+        <div>
+          <h1>Trisha Activity <span class="ver">v2.3.0</span></h1>
+          <p id="statusLine" class="status">Ready</p>
+        </div>
+      </div>
+      <div class="hdr-btns">
+        <button id="stopBtn" class="stop-btn hidden" title="Stop Agent" type="button">■</button>
+        <button id="settingsBtn" class="icon-btn" title="Settings" type="button">⚙</button>
+      </div>
+    </header>
+
+    <div class="mode-switch">
+      <button id="modeTyping" class="mode-btn" type="button">⌨️ Switch 1: Typing</button>
+      <button id="modeAgent" class="mode-btn" type="button">🤖 Switch 2: Trisha</button>
+    </div>
+
+    <div class="tabs">
+      <button id="tabLive" class="tab active" type="button">Live Activity</button>
+      <button id="tabHistory" class="tab" type="button">History &amp; Replay</button>
+    </div>
+
+    <!-- Active Task Progress Card -->
+    <section id="taskCard" class="task-card hidden">
+      <div class="task-top">
+        <span id="taskStateBadge" class="badge running">Running</span>
+        <span id="taskStepMeta" class="step-meta">Step 0 / 16</span>
+      </div>
+      <div id="taskCmd" class="task-cmd"></div>
+      <div class="progress-track">
+        <div id="progressBar" class="progress-bar"></div>
+      </div>
+      <div id="providerMeta" class="provider-meta"></div>
+    </section>
+
+    <!-- Live Confirmation / Human Hand-off Box -->
+    <section id="confirmCard" class="confirm-card hidden">
+      <div id="confirmTitle" class="confirm-title">Needs your OK</div>
+      <div id="confirmText" class="confirm-text"></div>
+      <div class="confirm-actions">
+        <button id="confirmYes" class="btn-yes" type="button">Yes / Continue</button>
+        <button id="confirmNo" class="btn-no" type="button">No / Cancel</button>
+      </div>
+    </section>
+
+    <!-- Live Feed -->
+    <section id="liveView" class="feed-wrap">
+      <div class="feed-head">
+        <span>Step-by-step actions</span>
+        <button id="clearFeedBtn" class="link-btn" type="button">Clear</button>
+      </div>
+      <div id="feedList" class="feed-list">
+        <div class="empty">
+          <strong>Switch 2 (Trisha)</strong> ऑन करें और बोलें <em>"Hey Trisha…"</em> — हर क्लिक, टाइप, टैब स्विच और रिज़ल्ट यहाँ लाइव दिखेगा।
+        </div>
+      </div>
+    </section>
+
+    <!-- History & Replay -->
+    <section id="historyView" class="feed-wrap hidden">
+      <div class="feed-head">
+        <span>Saved sessions</span>
+        <button id="clearHistoryBtn" class="link-btn" type="button">Clear All</button>
+      </div>
+      <div id="historyList" class="feed-list">
+        <div class="empty">अभी कोई सेशन रिकॉर्ड नहीं हुआ है।</div>
+      </div>
+    </section>
+
+    <!-- Command Composer -->
+    <form id="cmdForm" class="composer">
+      <input id="cmdInput" type="text" placeholder='कमांड लिखें… (जैसे: YouTube kholo)' autocomplete="off">
+      <button type="submit" class="btn-send">Run</button>
+    </form>
+  </div>
+  <script src="sidepanel.js"></script>
+</body>
+</html>

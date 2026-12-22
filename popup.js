@@ -8,6 +8,7 @@ const modeAgentBtn = document.getElementById("modeAgentBtn");
 const agentCmdForm = document.getElementById("agentCmdForm");
 const agentCmdInput = document.getElementById("agentCmdInput");
 const workflowBar = document.getElementById("workflowBar");
+const openSidebarBtn = document.getElementById("openSidebarBtn");
 const globalMicBtn = document.getElementById("globalMicBtn");
 const statusText = document.getElementById("statusText");
 const engineSelect = document.getElementById("engineSelect");
@@ -230,6 +231,10 @@ agentCmdForm.addEventListener("submit", async (e) => {
   if (!cmd) return;
   await chrome.runtime.sendMessage({ type: "trisha:runAgentCommand", text: cmd });
   agentCmdInput.value = "";
+  window.close();
+});
+openSidebarBtn.addEventListener("click", async () => {
+  await chrome.runtime.sendMessage({ type: "trisha:openSidebar" });
   window.close();
 });
 globalMicBtn.addEventListener("click", async () => {
