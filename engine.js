@@ -19,7 +19,8 @@ let state = {
   muted: false,
   language: "hi-IN",
   focusActive: false,
-  engine: "webspeech"
+  engine: "webspeech",
+  appMode: "typing"
 };
 
 let recognition = null;
@@ -220,7 +221,11 @@ async function startAll() {
     recognition.onstart = () => {
       micActive = true;
       setStatus(
-        state.focusActive ? "Listening & typing at cursor ✓" : "Global Mic Active ✓ (Ready for ALL tabs)",
+        state.appMode === "agent"
+          ? 'Hey Trisha Mode Active ✓ (Say "Hey Trisha…")'
+          : state.focusActive
+            ? "Listening & typing at cursor ✓"
+            : "Global Mic Active ✓ (Ready for ALL tabs)",
         "ok"
       );
       post({ type: "global:ready", ready: true, error: "" });
@@ -236,7 +241,14 @@ async function startAll() {
         if (res.isFinal) finalChunk += t;
         else interim += t;
       }
-      // Always gate output through background.js -> ONLY sent when a typing box is focused!
+      if (state.appMode === "agent") {
+        // In "Hey Trisha" mode, forward speech even when NO typing box is focused!
+        if (finalChunk.trim()) {
+          post({ type: "global:agentHeard", text: finalChunk.trim() });
+        }
+        return;
+      }
+      // In Typing mode, strictly gate output ONLY when a typing box is focused!
       if (state.focusActive && interim.trim()) {
         post({ type: "global:interim", text: interim.trim() });
       }
@@ -316,10 +328,24 @@ chrome.runtime.onMessage.addListener((msg) => {
     state.focusActive = Boolean(msg.active);
     if (micActive && state.enabled && !state.muted) {
       setStatus(
-        state.focusActive ? "Listening & typing at cursor ✓" : "Global Mic Active ✓ (Ready for ALL tabs)",
+        state.appMode === "agent"
+          ? 'Hey Trisha Mode Active ✓ (Say "Hey Trisha…")'
+          : state.focusActive
+            ? "Listening & typing at cursor ✓"
+            : "Global Mic Active ✓ (Ready for ALL tabs)",
         "ok"
       );
     }
+  }
+
+  if (msg.type === "global:speak" && msg.text && window.speechSynthesis) {
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(msg.text);
+      u.lang = /[\u0900-\u097F]/.test(msg.text) ? "hi-IN" : state.language || "en-IN";
+      u.rate = 1.03;
+      window.speechSynthesis.speak(u);
+    } catch {}
   }
 });
 

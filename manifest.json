@@ -1,14 +1,17 @@
 {
   "manifest_version": 3,
-  "name": "Trisha Voice Typing",
-  "version": "1.6.0",
-  "description": "Always-on real-time voice typing across EVERY Chrome tab with Trisha's blinking orb, 28-bar equalizer, and auto-clipboard copy.",
+  "name": "Trisha Voice Typing & Browser Agent",
+  "version": "2.0.0",
+  "description": "All-in-One Chrome extension with 2-Switch Mode: (1) Real-time Voice Typing + Auto-Copy at cursor, and (2) 'Hey Trisha' full Chrome browser control powered by Gemini API.",
   "permissions": [
     "storage",
     "offscreen",
     "tabs",
+    "tabGroups",
     "scripting",
-    "clipboardWrite"
+    "clipboardWrite",
+    "debugger",
+    "activeTab"
   ],
   "host_permissions": [
     "<all_urls>",
@@ -18,7 +21,7 @@
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "Trisha Voice Typing",
+    "default_title": "Trisha Voice Typing & Browser Agent",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "assets/icon16.png",
@@ -49,11 +52,17 @@
     }
   ],
   "commands": {
+    "switch-mode": {
+      "suggested_key": {
+        "default": "Alt+Shift+S"
+      },
+      "description": "Switch between Voice Typing and Hey Trisha Browser Control"
+    },
     "toggle-enabled": {
       "suggested_key": {
         "default": "Alt+Shift+V"
       },
-      "description": "Turn Trisha Voice Typing On or Off"
+      "description": "Turn Trisha On or Off"
     },
     "toggle-mute": {
       "suggested_key": {

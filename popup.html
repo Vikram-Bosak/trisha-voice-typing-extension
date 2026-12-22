@@ -21,6 +21,16 @@
       </label>
     </div>
 
+    <div class="mode-switch" role="group" aria-label="Mode Switch">
+      <button id="modeTypingBtn" class="mode-tab active" type="button">⌨️ Switch 1: Typing</button>
+      <button id="modeAgentBtn" class="mode-tab" type="button">🤖 Switch 2: Trisha</button>
+    </div>
+
+    <form id="agentCmdForm" class="agent-cmd hidden">
+      <input id="agentCmdInput" type="text" placeholder='Say "Hey Trisha…" ya command likho'>
+      <button type="submit" class="btn-go">Go</button>
+    </form>
+
     <div class="controls">
       <button id="muteBtn" class="btn-mute" type="button">
         <span id="muteIcon" class="dot"></span>

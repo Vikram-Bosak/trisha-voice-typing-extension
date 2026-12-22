@@ -11,7 +11,10 @@ const fields = {
   autoCopy: document.getElementById("autoCopy"),
   copyMode: document.getElementById("copyMode"),
   ambientLevel: document.getElementById("ambientLevel"),
-  customVocab: document.getElementById("customVocab")
+  customVocab: document.getElementById("customVocab"),
+  maxSteps: document.getElementById("maxSteps"),
+  confirmRisky: document.getElementById("confirmRisky"),
+  speakReplies: document.getElementById("speakReplies")
 };
 
 const grantMicBtn = document.getElementById("grantMicBtn");
@@ -112,6 +115,9 @@ async function load() {
   fields.copyMode.value = s.copyMode || "session";
   fields.ambientLevel.checked = s.ambientLevel !== false;
   fields.customVocab.value = s.customVocab || "";
+  fields.maxSteps.value = s.maxSteps || 16;
+  fields.confirmRisky.checked = s.confirmRisky !== false;
+  fields.speakReplies.checked = s.speakReplies !== false;
 }
 
 async function stopMicTest() {
@@ -226,7 +232,10 @@ saveBtn.addEventListener("click", async () => {
     autoCopy: fields.autoCopy.checked,
     copyMode: fields.copyMode.value,
     ambientLevel: fields.ambientLevel.checked,
-    customVocab: fields.customVocab.value.trim()
+    customVocab: fields.customVocab.value.trim(),
+    maxSteps: Math.max(3, Math.min(30, Number(fields.maxSteps.value) || 16)),
+    confirmRisky: fields.confirmRisky.checked,
+    speakReplies: fields.speakReplies.checked
   };
   await chrome.runtime.sendMessage({ type: "trisha:updateSettings", patch });
   saveMsg.textContent =

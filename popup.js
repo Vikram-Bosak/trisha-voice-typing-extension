@@ -3,6 +3,10 @@ const orbCtx = orbCanvas.getContext("2d");
 const enabledToggle = document.getElementById("enabledToggle");
 const muteBtn = document.getElementById("muteBtn");
 const muteLabel = document.getElementById("muteLabel");
+const modeTypingBtn = document.getElementById("modeTypingBtn");
+const modeAgentBtn = document.getElementById("modeAgentBtn");
+const agentCmdForm = document.getElementById("agentCmdForm");
+const agentCmdInput = document.getElementById("agentCmdInput");
 const globalMicBtn = document.getElementById("globalMicBtn");
 const statusText = document.getElementById("statusText");
 const engineSelect = document.getElementById("engineSelect");
@@ -138,10 +142,17 @@ function render() {
     clipBox.classList.add("hidden");
   }
 
+  const isAgent = state.appMode === "agent";
+  modeTypingBtn.classList.toggle("active", !isAgent);
+  modeAgentBtn.classList.toggle("active", isAgent);
+  agentCmdForm.classList.toggle("hidden", !isAgent);
+
   if (!state.enabled) {
     statusText.textContent = "Off";
   } else if (state.muted) {
     statusText.textContent = "Mic Muted";
+  } else if (isAgent) {
+    statusText.textContent = 'Say "Hey Trisha…" (Browser Control)';
   } else if (focusActive) {
     statusText.textContent = "Listening & typing at cursor…";
   } else {
@@ -182,6 +193,22 @@ async function patch(data) {
 
 enabledToggle.addEventListener("change", () => patch({ enabled: enabledToggle.checked }));
 muteBtn.addEventListener("click", () => patch({ muted: !state.muted }));
+modeTypingBtn.addEventListener("click", async () => {
+  await chrome.runtime.sendMessage({ type: "trisha:switchMode", appMode: "typing" });
+  refresh();
+});
+modeAgentBtn.addEventListener("click", async () => {
+  await chrome.runtime.sendMessage({ type: "trisha:switchMode", appMode: "agent" });
+  refresh();
+});
+agentCmdForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const cmd = agentCmdInput.value.trim();
+  if (!cmd) return;
+  await chrome.runtime.sendMessage({ type: "trisha:runAgentCommand", text: cmd });
+  agentCmdInput.value = "";
+  window.close();
+});
 globalMicBtn.addEventListener("click", async () => {
   await chrome.runtime.sendMessage({ type: "trisha:openGlobalMic" });
   window.close();

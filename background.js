@@ -1,11 +1,14 @@
-// Trisha Voice Typing - Background Service Worker (Manifest V3)
-// - Persists settings & badge state
-// - Auto-injects content scripts into ALL already-open http/https tabs on install/reload
-// - Routes BOTH Global Free Mic (engine.html) AND Gemini mode (offscreen.js) ONLY to the focused typing cursor
+// Trisha Voice Typing & Browser Agent v2.0.0 - Background Service Worker (Manifest V3)
+// All-in-One 2-Switch Mode:
+//   Switch 1 ("typing"): Real-time cursor-only Voice Typing + Auto-Copy to clipboard
+//   Switch 2 ("agent"):  Always-on "Hey Trisha" full Chrome Browser Control (Gemini + CDP)
+
+importScripts("wake.js", "agent_tools.js", "agent_runner.js");
 
 const DEFAULTS = {
   enabled: true,
   muted: false,
+  appMode: "typing",   // "typing" (Switch 1) | "agent" (Switch 2: Hey Trisha Browser Control)
   engine: "webspeech", // "webspeech" (free, no key) | "gemini" (API key, single mic)
   language: "hi-IN",   // "hi-IN" | "en-IN" | "en-US" | "auto"
   geminiApiKey: "",
@@ -19,7 +22,10 @@ const DEFAULTS = {
   ambientLevel: true,
   customVocab: "",
   autoCopy: true,
-  copyMode: "session" // "session" (copy full burst when you pause/stop) | "phrase" (copy each finalized chunk)
+  copyMode: "session", // "session" | "phrase"
+  confirmRisky: true,
+  speakReplies: true,
+  maxSteps: 16
 };
 
 const OFFSCREEN_URL = "offscreen.html";
@@ -38,6 +44,8 @@ let lastCopiedText = "";
 let clipHistory = [];
 let sessionCopyBuffer = "";
 let sessionCopyTimer = null;
+let agentAwakeUntil = 0;
+let agentAskingQuestion = false;
 
 async function loadSettings() {
   const stored = await chrome.storage.local.get([...Object.keys(DEFAULTS), "lastCopiedText", "clipHistory"]);
@@ -66,7 +74,11 @@ function sanitizeForContent(s) {
     ambientLevel: s.ambientLevel,
     customVocab: s.customVocab,
     autoCopy: s.autoCopy !== false,
-    copyMode: s.copyMode || "session"
+    copyMode: s.copyMode || "session",
+    appMode: s.appMode || "typing",
+    confirmRisky: s.confirmRisky !== false,
+    speakReplies: s.speakReplies !== false,
+    maxSteps: s.maxSteps || 16
   };
 }
 
@@ -121,6 +133,10 @@ function updateBadge() {
   } else if (settings.muted) {
     chrome.action.setBadgeText({ text: "M" });
     chrome.action.setBadgeBackgroundColor({ color: "#64748B" });
+  } else if (settings.appMode === "agent") {
+    const awake = Date.now() < agentAwakeUntil || agentRunning;
+    chrome.action.setBadgeText({ text: awake ? "AI" : "HEY" });
+    chrome.action.setBadgeBackgroundColor({ color: awake ? "#7C3AED" : "#2563EB" });
   } else if (focusedTarget) {
     chrome.action.setBadgeText({ text: "●" });
     chrome.action.setBadgeBackgroundColor({ color: "#DC2626" });
@@ -131,6 +147,138 @@ function updateBadge() {
     chrome.action.setBadgeText({ text: "ON" });
     chrome.action.setBadgeBackgroundColor({ color: "#2563EB" });
   }
+}
+
+async function handleAgentVoiceInput(rawText) {
+  if (!settings.enabled || settings.muted || settings.appMode !== "agent") return;
+  const text = String(rawText || "").trim();
+  if (!text) return;
+
+  // Answer pending confirmation by voice ("yes" / "haan" / "no" / "nahi")
+  if (agentAskingQuestion) {
+    if (TrishaWake.isYes(text)) {
+      agentAskingQuestion = false;
+      agentAnswerConfirm(true);
+      return;
+    }
+    if (TrishaWake.isNo(text)) {
+      agentAskingQuestion = false;
+      agentAnswerConfirm(false);
+      return;
+    }
+  }
+
+  const wake = TrishaWake.splitWake(text);
+  const awake = Date.now() < agentAwakeUntil;
+
+  if (TrishaWake.isStop(text) && (awake || agentRunning || wake.called)) {
+    agentStopNow();
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (tab && tab.id != null) {
+      sendToTopFrame(tab.id, { type: "trisha:pillState", mode: "idle", text: "Stopped", detail: "" });
+    }
+    updateBadge();
+    return;
+  }
+
+  if (TrishaWake.isSleep(text) && (awake || wake.called)) {
+    agentAwakeUntil = 0;
+    agentStopNow();
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (tab && tab.id != null) {
+      sendToTopFrame(tab.id, { type: "trisha:pillState", mode: "idle", text: 'Say "Hey Trisha"', detail: "" });
+    }
+    updateBadge();
+    return;
+  }
+
+  if (!wake.called && !awake) {
+    return; // Ignore background talk until "Hey Trisha" is spoken!
+  }
+
+  // Wake up & keep awake for 30s follow-up window
+  agentAwakeUntil = Date.now() + 30000;
+  updateBadge();
+
+  const command = wake.called ? wake.command : text;
+  const [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (!command) {
+    if (activeTab && activeTab.id != null) {
+      sendToTopFrame(activeTab.id, { type: "trisha:pillState", mode: "listening", text: "Yes? Boliye…", detail: "" });
+    }
+    if (settings.speakReplies && globalMicTabId != null) {
+      chrome.tabs.sendMessage(globalMicTabId, { type: "global:speak", text: "Ji, boliye?" }).catch(() => {});
+    }
+    return;
+  }
+
+  await dispatchAgentCommand(command);
+}
+
+async function dispatchAgentCommand(command) {
+  const apiKey = (settings.geminiApiKey || "").trim();
+  const [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  const pushPill = (mode, text, detail, extra = {}) => {
+    chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([tab]) => {
+      if (tab && tab.id != null && tab.id !== globalMicTabId) {
+        sendToTopFrame(tab.id, { type: "trisha:pillState", mode, text, detail, ...extra });
+      }
+    }).catch(() => {});
+  };
+
+  if (!apiKey) {
+    pushPill("warning", "Add Gemini API key", "Open Trisha Settings for Browser Agent");
+    return;
+  }
+
+  agentAwakeUntil = Date.now() + 30000;
+  updateBadge();
+
+  await runTrishaBrowserAgent(
+    command,
+    {
+      apiKey,
+      model: settings.geminiModel || "auto",
+      maxSteps: settings.maxSteps || 16,
+      confirmRisky: settings.confirmRisky !== false
+    },
+    {
+      onStatus: (mode, text, detail) => {
+        pushPill(mode, text, detail);
+      },
+      onReply: (reply) => {
+        agentAwakeUntil = Date.now() + 30000;
+        pushPill("typing", "Trisha", reply, { lingerMs: Math.min(16000, Math.max(4500, 3500 + reply.length * 50)) });
+        if (settings.speakReplies && globalMicTabId != null) {
+          chrome.tabs.sendMessage(globalMicTabId, { type: "global:speak", text: reply }).catch(() => {});
+        }
+        updateBadge();
+      },
+      copyText: (tabId, text) => {
+        saveClip(text);
+        sendToTopFrame(tabId, { type: "trisha:copyText", text, auto: true });
+      },
+      askConfirm: async (tabId, question) => {
+        agentAskingQuestion = true;
+        pushPill("warning", "Needs your OK", question, { confirmButtons: true });
+        return new Promise((resolve) => {
+          agentPendingConfirm = (allow) => {
+            agentAskingQuestion = false;
+            pushPill("typing", allow ? "Continuing…" : "Skipped", "");
+            resolve(allow);
+          };
+          setTimeout(() => {
+            if (agentPendingConfirm) {
+              const fn = agentPendingConfirm;
+              agentPendingConfirm = null;
+              fn(false);
+            }
+          }, 45000);
+        });
+      }
+    }
+  );
+  updateBadge();
 }
 
 // Auto-inject into ALL already-open web tabs so users never have to manually refresh every tab!
@@ -228,10 +376,11 @@ async function syncOffscreen() {
 // ---------- Global Free Mic Engine (engine.html pinned tab) ----------
 function globalConfigPayload() {
   return {
-    enabled: settings.enabled && settings.engine === "webspeech",
+    enabled: settings.enabled && (settings.engine === "webspeech" || settings.appMode === "agent"),
     muted: settings.muted,
     language: settings.language,
     engine: settings.engine,
+    appMode: settings.appMode || "typing",
     focusActive: Boolean(focusedTarget)
   };
 }
@@ -387,7 +536,13 @@ chrome.windows.onFocusChanged.addListener((windowId) => {
 // Keyboard shortcuts
 chrome.commands.onCommand.addListener(async (command) => {
   await loadSettings();
-  if (command === "toggle-enabled") {
+  if (command === "switch-mode") {
+    const nextMode = settings.appMode === "agent" ? "typing" : "agent";
+    await saveSettings({ appMode: nextMode });
+    if (nextMode === "agent") {
+      await openOrFocusGlobalMicTab();
+    }
+  } else if (command === "toggle-enabled") {
     await saveSettings({ enabled: !settings.enabled });
   } else if (command === "toggle-mute") {
     await saveSettings({ muted: !settings.muted });
@@ -450,6 +605,41 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       sendResponse({ ok: true, settings: s });
     });
     return true;
+  }
+
+  if (msg.type === "trisha:switchMode") {
+    const nextMode = msg.appMode === "agent" ? "agent" : "typing";
+    saveSettings({ appMode: nextMode }).then(async (s) => {
+      if (nextMode === "agent") {
+        // Auto-open the single pinned Global Mic tab so "Hey Trisha" listens across ALL tabs immediately!
+        await openOrFocusGlobalMicTab();
+      } else {
+        agentAwakeUntil = 0;
+        agentStopNow();
+      }
+      sendResponse({ ok: true, appMode: s.appMode });
+    });
+    return true;
+  }
+
+  if (msg.type === "trisha:runAgentCommand" && msg.text) {
+    dispatchAgentCommand(msg.text);
+    sendResponse({ ok: true });
+    return false;
+  }
+
+  if (msg.type === "trisha:confirmReply") {
+    agentAskingQuestion = false;
+    agentAnswerConfirm(Boolean(msg.allow));
+    sendResponse({ ok: true });
+    return false;
+  }
+
+  if (msg.type === "trisha:stopAgent") {
+    agentAwakeUntil = 0;
+    agentStopNow();
+    sendResponse({ ok: true });
+    return false;
   }
 
   if (msg.type === "trisha:openGlobalMic") {
@@ -583,7 +773,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   if (msg.type === "global:final") {
-    deliverFinalText(msg.text);
+    if (settings.appMode === "agent") {
+      handleAgentVoiceInput(msg.text);
+    } else {
+      deliverFinalText(msg.text);
+    }
+    return false;
+  }
+
+  if (msg.type === "global:agentHeard") {
+    if (settings.appMode === "agent") {
+      handleAgentVoiceInput(msg.text);
+    }
     return false;
   }
 

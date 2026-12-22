@@ -106,9 +106,26 @@
       </div>
     </section>
 
+    <section class="card">
+      <h2>4. Hey Trisha Browser Control (Switch 2)</h2>
+      <div class="form-row">
+        <label for="maxSteps">Max steps per voice command</label>
+        <input id="maxSteps" type="number" min="3" max="30" step="1">
+      </div>
+      <label class="check-row">
+        <input type="checkbox" id="confirmRisky">
+        <span>Ask Yes / No before risky clicks (Send, Submit, Buy, Pay, Delete)</span>
+      </label>
+      <label class="check-row">
+        <input type="checkbox" id="speakReplies">
+        <span>Speak Trisha's replies out loud (Hindi / English TTS)</span>
+      </label>
+    </section>
+
     <section class="card compact">
       <h2>Keyboard Shortcuts</h2>
       <ul class="shortcuts">
+        <li><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> — Switch Mode (Typing ↔ Hey Trisha Agent)</li>
         <li><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>V</kbd> — Turn Extension On / Off</li>
         <li><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>M</kbd> — Mute / Unmute Microphone</li>
       </ul>
