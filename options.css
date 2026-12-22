@@ -200,6 +200,12 @@ select:focus {
   color: #fff;
 }
 
+.btn.secondary {
+  background: #1f2937;
+  color: #e5e7eb;
+  border: 1px solid var(--border);
+}
+
 .save-bar {
   display: flex;
   align-items: center;

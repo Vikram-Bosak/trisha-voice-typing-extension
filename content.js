@@ -232,8 +232,17 @@
 
       try {
         const sel = window.getSelection();
-        if (!sel || !sel.rangeCount) return false;
-        const range = sel.getRangeAt(0);
+        if (!sel) return false;
+        let range;
+        if (sel.rangeCount && target.contains(sel.getRangeAt(0).startContainer)) {
+          range = sel.getRangeAt(0);
+        } else {
+          range = document.createRange();
+          range.selectNodeContents(target);
+          range.collapse(false);
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }
         range.deleteContents();
         const textNode = document.createTextNode(text);
         range.insertNode(textNode);

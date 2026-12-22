@@ -47,7 +47,11 @@
       </div>
       <div class="form-row">
         <label for="geminiApiKey">Gemini API Key <span class="hint-inline">(stored locally only)</span></label>
-        <input id="geminiApiKey" type="password" placeholder="AIza... (optional, only for Gemini Live)">
+        <input id="geminiApiKey" type="password" placeholder="AIza... (optional, auto-switches to Gemini)">
+      </div>
+      <div class="mic-row">
+        <button id="testKeyBtn" class="btn secondary" type="button">Test Gemini API Key</button>
+        <span id="keyStatus" class="badge">Not tested</span>
       </div>
       <div class="form-row">
         <label for="geminiModel">Gemini Live Model</label>

@@ -23,6 +23,7 @@ const OFFSCREEN_URL = "offscreen.html";
 let settings = { ...DEFAULTS };
 let focusedTarget = null; // { tabId, frameId }
 let lastError = "";
+let activeModels = { liveModel: "", restModel: "" };
 let creatingOffscreen = null;
 let offscreenMicReady = false;
 
@@ -219,6 +220,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         focusActive: Boolean(focusedTarget),
         focusedTabId: focusedTarget ? focusedTarget.tabId : null,
         offscreenMicReady,
+        activeModels,
         lastError
       });
     });
@@ -394,6 +396,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
       }, 900);
     }
+    return false;
+  }
+
+  if (msg.type === "live:models") {
+    activeModels = {
+      liveModel: msg.liveModel || "",
+      restModel: msg.restModel || ""
+    };
     return false;
   }
 

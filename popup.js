@@ -23,6 +23,8 @@ let state = {
   hasGeminiKey: false
 };
 let focusActive = false;
+let lastError = "";
+let activeModels = { liveModel: "", restModel: "" };
 let tSec = 0;
 let lastTs = 0;
 
@@ -126,8 +128,14 @@ function render() {
     statusText.textContent = "Always On — waiting for typing box";
   }
 
-  if (state.engine === "gemini" && !state.hasGeminiKey) {
-    hintBox.textContent = "Gemini Live ke liye Settings me apni Gemini API key dalein aur mic allow karein.";
+  if (lastError) {
+    hintBox.textContent = lastError;
+    hintBox.classList.remove("hidden");
+  } else if (state.engine === "gemini" && !state.hasGeminiKey) {
+    hintBox.textContent = "Gemini ke liye Settings me apni Gemini API key dalein aur mic allow karein.";
+    hintBox.classList.remove("hidden");
+  } else if (state.engine === "gemini" && activeModels.restModel) {
+    hintBox.textContent = `Gemini Ready (${activeModels.restModel})`;
     hintBox.classList.remove("hidden");
   } else {
     hintBox.classList.add("hidden");
@@ -139,6 +147,8 @@ async function refresh() {
   if (res && res.settings) {
     state = res.settings;
     focusActive = Boolean(res.focusActive);
+    lastError = res.lastError || "";
+    activeModels = res.activeModels || { liveModel: "", restModel: "" };
     render();
   }
 }

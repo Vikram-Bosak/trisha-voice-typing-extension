@@ -15,6 +15,8 @@ const fields = {
 const grantMicBtn = document.getElementById("grantMicBtn");
 const micStatus = document.getElementById("micStatus");
 const meterBar = document.getElementById("meterBar");
+const testKeyBtn = document.getElementById("testKeyBtn");
+const keyStatus = document.getElementById("keyStatus");
 const saveBtn = document.getElementById("saveBtn");
 const saveMsg = document.getElementById("saveMsg");
 const previewCanvas = document.getElementById("previewOrb");
@@ -161,11 +163,56 @@ grantMicBtn.addEventListener("click", async () => {
   }
 });
 
+// Auto-switch engine dropdown to Gemini when a user pastes an API key
+fields.geminiApiKey.addEventListener("input", () => {
+  if (fields.geminiApiKey.value.trim().length > 10 && fields.engine.value === "webspeech") {
+    fields.engine.value = "gemini";
+  }
+});
+
+testKeyBtn.addEventListener("click", async () => {
+  const key = fields.geminiApiKey.value.trim();
+  if (!key) {
+    keyStatus.textContent = "Paste an API key first";
+    keyStatus.className = "badge err";
+    return;
+  }
+  keyStatus.textContent = "Checking…";
+  keyStatus.className = "badge";
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}&pageSize=100`
+    );
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      let msg = `Invalid (${res.status})`;
+      try {
+        const j = JSON.parse(errText);
+        if (j.error && j.error.message) msg = j.error.message.slice(0, 80);
+      } catch {}
+      keyStatus.textContent = msg;
+      keyStatus.className = "badge err";
+      return;
+    }
+    const data = await res.json();
+    const names = (data.models || []).map((m) => String(m.name || "").replace(/^models\//, ""));
+    const flash = names.find((n) => /^gemini-\d.*flash/.test(n) && !n.includes("tts") && !n.includes("image"));
+    fields.engine.value = "gemini";
+    keyStatus.textContent = `Key valid ✓ (${flash || "ready"})`;
+    keyStatus.className = "badge ok";
+  } catch (e) {
+    keyStatus.textContent = `Network error: ${e.message || e}`;
+    keyStatus.className = "badge err";
+  }
+});
+
 saveBtn.addEventListener("click", async () => {
+  const apiKey = fields.geminiApiKey.value.trim();
+  const chosenEngine = fields.engine.value;
   const patch = {
-    engine: fields.engine.value,
+    engine: chosenEngine,
     language: fields.language.value,
-    geminiApiKey: fields.geminiApiKey.value.trim(),
+    geminiApiKey: apiKey,
     geminiModel: fields.geminiModel.value.trim() || "auto",
     endSilenceMs: Math.max(300, Math.min(3000, Number(fields.endSilenceMs.value) || 700)),
     orbPosition: fields.orbPosition.value,
@@ -176,8 +223,11 @@ saveBtn.addEventListener("click", async () => {
     customVocab: fields.customVocab.value.trim()
   };
   await chrome.runtime.sendMessage({ type: "trisha:updateSettings", patch });
-  saveMsg.textContent = "Settings saved ✓";
-  setTimeout(() => { saveMsg.textContent = ""; }, 2500);
+  saveMsg.textContent =
+    chosenEngine === "gemini" && !apiKey
+      ? "Saved (add Gemini API key for Gemini mode)"
+      : `Saved ✓ (Engine: ${chosenEngine === "gemini" ? "Gemini" : "Web Speech"})`;
+  setTimeout(() => { saveMsg.textContent = ""; }, 3000);
 });
 
 window.addEventListener("beforeunload", stopMicTest);
