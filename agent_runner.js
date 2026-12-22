@@ -605,10 +605,161 @@ async function agentExecTool(name, args, hooks) {
   }
 }
 
+async function runOpenAICompatAgent(cmd, opts, hooks, sessionRecord) {
+  const preset = (typeof LLM_PROVIDER_PRESETS !== "undefined" && LLM_PROVIDER_PRESETS[opts.provider]) || {
+    baseUrl: "https://api.openai.com/v1",
+    defaultModel: "gpt-4o-mini",
+    needsKey: true
+  };
+  const baseUrl = String(opts.baseUrl || preset.baseUrl || "").replace(/\/+$/, "");
+  const model = (opts.model && opts.model !== "auto") ? opts.model : preset.defaultModel;
+  const apiKey = String(opts.apiKey || "").trim();
+
+  if (preset.needsKey && !apiKey) {
+    hooks.onStatus("warning", `Add ${opts.provider} API key`, "Open Trisha Settings");
+    return `Please add your ${opts.provider} API key in Settings.`;
+  }
+
+  const headers = { "Content-Type": "application/json" };
+  if (apiKey) headers["Authorization"] = `Bearer ${apiKey}`;
+  if (opts.provider === "openrouter") {
+    headers["HTTP-Referer"] = "https://vikram-bosak.github.io/trisha-voice-typing-extension/";
+    headers["X-Title"] = "Trisha Browser Agent";
+  }
+
+  const tools = getOpenAITools();
+  const activeTab = await agentActiveTab();
+  const initialState = await agentBuildState(activeTab);
+  const historyNote = agentHistory.length
+    ? `\nRecent commands (background only):\n${agentHistory.slice(-3).map((h) => `- ${h}`).join("\n")}\n`
+    : "";
+
+  const messages = [
+    { role: "system", content: SYSTEM_PROMPT },
+    { role: "user", content: `${historyNote}User command: ${cmd}\n\nCurrent browser state:\n${initialState}` }
+  ];
+
+  const maxSteps = Math.max(3, Math.min(30, Number(opts.maxSteps) || 16));
+  let finalReply = "";
+
+  for (let step = 1; step <= maxSteps; step++) {
+    if (agentStopRequested) {
+      finalReply = "Stopped.";
+      break;
+    }
+
+    const res = await fetch(`${baseUrl}/chat/completions`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        model,
+        messages,
+        tools,
+        tool_choice: "auto",
+        temperature: 0.2
+      })
+    });
+
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => "");
+      let msg = `${opts.provider} API (${res.status})`;
+      try {
+        const j = JSON.parse(errBody);
+        if (j.error && j.error.message) msg = j.error.message.slice(0, 140);
+        else if (typeof j.error === "string") msg = j.error.slice(0, 140);
+      } catch {}
+      throw new Error(msg);
+    }
+
+    const data = await res.json();
+    const msg = (data.choices && data.choices[0] && data.choices[0].message) || {};
+    messages.push(msg);
+
+    const calls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
+    const plainText = String(msg.content || "").trim();
+    if (!calls.length) {
+      finalReply = plainText || "Done.";
+      break;
+    }
+
+    let pendingImage = null;
+    for (const call of calls) {
+      if (agentStopRequested) break;
+      const fnName = (call.function && call.function.name) || "";
+      let fnArgs = {};
+      try {
+        fnArgs = typeof call.function.arguments === "string"
+          ? JSON.parse(call.function.arguments || "{}")
+          : (call.function.arguments || {});
+      } catch {}
+
+      if (fnName === "finish") {
+        finalReply = String(fnArgs.reply || plainText || "Done.");
+        break;
+      }
+
+      hooks.onStatus("typing", `Working… (${fnName})`, "");
+      let result;
+      try {
+        result = await agentExecTool(fnName, fnArgs, {
+          confirmRisky: opts.confirmRisky !== false,
+          useAgentTabGroup: opts.useAgentTabGroup !== false,
+          askConfirm: hooks.askConfirm,
+          askHandoff: hooks.askHandoff,
+          copyText: hooks.copyText
+        });
+      } catch (e) {
+        result = { error: String((e && e.message) || e) };
+      }
+
+      sessionRecord.steps.push({
+        step,
+        tool: fnName,
+        args: fnArgs,
+        outcome: (result && (result.result || result.error || (result.compiledCount != null ? `${result.compiledCount} tabs` : "ok"))) || "ok"
+      });
+
+      if (result && result.__imageBase64) {
+        pendingImage = `data:${result.__mimeType || "image/jpeg"};base64,${result.__imageBase64}`;
+        result = { result: result.result };
+      }
+
+      messages.push({
+        role: "tool",
+        tool_call_id: call.id,
+        content: JSON.stringify(result)
+      });
+    }
+
+    if (finalReply) break;
+
+    const tabNow = await agentActiveTab();
+    const nextState = await agentBuildState(tabNow);
+    if (pendingImage) {
+      messages.push({
+        role: "user",
+        content: [
+          { type: "text", text: `Updated browser state:\n${nextState}` },
+          { type: "image_url", image_url: { url: pendingImage } }
+        ]
+      });
+    } else {
+      messages.push({
+        role: "user",
+        content: `Updated browser state:\n${nextState}`
+      });
+    }
+  }
+
+  return finalReply || "Done.";
+}
+
 async function runTrishaBrowserAgent(commandText, opts, hooks) {
   const cmd = String(commandText || "").trim();
   if (!cmd) return "";
-  if (!opts.apiKey) {
+  const provider = (opts.provider || "gemini").toLowerCase();
+
+  if (provider === "gemini" && !opts.apiKey) {
     hooks.onStatus("warning", "Add Gemini API key", "Open Trisha Settings");
     return "Please add your Gemini API key in Settings to use Hey Trisha browser control.";
   }
@@ -623,6 +774,7 @@ async function runTrishaBrowserAgent(commandText, opts, hooks) {
   hooks.onStatus("typing", "Working…", `You: ${cmd}`);
   const sessionRecord = {
     id: Date.now(),
+    provider,
     command: cmd,
     time: new Date().toLocaleString(),
     steps: [],
@@ -631,6 +783,17 @@ async function runTrishaBrowserAgent(commandText, opts, hooks) {
   };
 
   try {
+    // Route non-Gemini providers through the universal OpenAI-compatible loop!
+    if (provider !== "gemini") {
+      const reply = await runOpenAICompatAgent(cmd, { ...opts, provider }, hooks, sessionRecord);
+      sessionRecord.reply = reply;
+      sessionRecord.status = agentStopRequested ? "stopped" : "done";
+      agentSaveSession(sessionRecord);
+      agentHistory = [...agentHistory.slice(-5), cmd];
+      hooks.onReply(reply);
+      return reply;
+    }
+
     const model = await agentResolveModel(opts.apiKey, opts.model || "auto");
     const activeTab = await agentActiveTab();
     const initialState = await agentBuildState(activeTab);

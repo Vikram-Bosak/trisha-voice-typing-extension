@@ -10,7 +10,7 @@
     <header>
       <canvas id="previewOrb" width="120" height="120"></canvas>
       <div>
-        <h1>Trisha Voice Typing</h1>
+        <h1>Trisha Voice &amp; Agent <span style="font-size:13px;color:#93c5fd;font-weight:600;">v2.2.0</span></h1>
         <p class="subtitle">हमेशा ऑन रहने वाला वॉइस टाइपिंग एक्सटेंशन — सिर्फ़ टाइपिंग कर्सर वाले बॉक्स में ही टाइप करता है।</p>
       </div>
     </header>
@@ -107,7 +107,34 @@
     </section>
 
     <section class="card">
-      <h2>4. Hey Trisha Browser Control (Switch 2)</h2>
+      <h2>4. Hey Trisha Browser Control — Any LLM API (Switch 2)</h2>
+      <p class="desc">Google Gemini के अलावा OpenAI, OpenRouter (Claude, DeepSeek, Llama, Qwen…), Groq, या लोकल Ollama / LM Studio कोई भी OpenAI-compatible API यूज़ करें।</p>
+      <div class="form-row">
+        <label for="llmProvider">AI Provider (Brain)</label>
+        <select id="llmProvider">
+          <option value="gemini">Google Gemini (uses Gemini API key above)</option>
+          <option value="openai">OpenAI (gpt-4o-mini / gpt-4o)</option>
+          <option value="openrouter">OpenRouter (Claude / DeepSeek / Llama / Qwen)</option>
+          <option value="groq">Groq (Fast Open-Source Llama)</option>
+          <option value="ollama">Ollama / LM Studio / Custom OpenAI URL</option>
+        </select>
+      </div>
+      <div class="form-row" id="llmBaseUrlRow">
+        <label for="llmBaseUrl">Base URL</label>
+        <input id="llmBaseUrl" type="text" placeholder="e.g. http://localhost:11434/v1">
+      </div>
+      <div class="form-row" id="llmApiKeyRow">
+        <label for="llmApiKey">Provider API Key <span class="hint-inline">(optional for Ollama)</span></label>
+        <input id="llmApiKey" type="password" placeholder="sk-... / gsk_... / or-...">
+      </div>
+      <div class="form-row" id="llmModelRow">
+        <label for="llmModel">Model Name</label>
+        <input id="llmModel" type="text" placeholder="e.g. gpt-4o-mini / qwen2.5:7b">
+      </div>
+      <div class="mic-row">
+        <button id="testLlmBtn" class="btn secondary" type="button">Test Provider Connection</button>
+        <span id="llmStatus" class="badge">Not tested</span>
+      </div>
       <div class="form-row">
         <label for="maxSteps">Max steps per voice command</label>
         <input id="maxSteps" type="number" min="3" max="30" step="1">

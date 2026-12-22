@@ -12,11 +12,36 @@ const fields = {
   copyMode: document.getElementById("copyMode"),
   ambientLevel: document.getElementById("ambientLevel"),
   customVocab: document.getElementById("customVocab"),
+  llmProvider: document.getElementById("llmProvider"),
+  llmBaseUrl: document.getElementById("llmBaseUrl"),
+  llmApiKey: document.getElementById("llmApiKey"),
+  llmModel: document.getElementById("llmModel"),
   maxSteps: document.getElementById("maxSteps"),
   confirmRisky: document.getElementById("confirmRisky"),
   speakReplies: document.getElementById("speakReplies"),
   useAgentTabGroup: document.getElementById("useAgentTabGroup")
 };
+
+const llmBaseUrlRow = document.getElementById("llmBaseUrlRow");
+const llmApiKeyRow = document.getElementById("llmApiKeyRow");
+const llmModelRow = document.getElementById("llmModelRow");
+const testLlmBtn = document.getElementById("testLlmBtn");
+const llmStatus = document.getElementById("llmStatus");
+
+const PROVIDER_DEFAULTS = {
+  gemini: { baseUrl: "https://generativelanguage.googleapis.com/v1beta", model: "auto" },
+  openai: { baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini" },
+  openrouter: { baseUrl: "https://openrouter.ai/api/v1", model: "google/gemini-2.5-flash" },
+  groq: { baseUrl: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile" },
+  ollama: { baseUrl: "http://localhost:11434/v1", model: "qwen2.5:7b" }
+};
+
+function updateProviderVisibility() {
+  const isGemini = fields.llmProvider.value === "gemini";
+  llmBaseUrlRow.style.display = isGemini ? "none" : "flex";
+  llmApiKeyRow.style.display = isGemini ? "none" : "flex";
+  llmModelRow.style.display = isGemini ? "none" : "flex";
+}
 
 const refreshSessionsBtn = document.getElementById("refreshSessionsBtn");
 const clearSessionsBtn = document.getElementById("clearSessionsBtn");
@@ -120,12 +145,55 @@ async function load() {
   fields.copyMode.value = s.copyMode || "session";
   fields.ambientLevel.checked = s.ambientLevel !== false;
   fields.customVocab.value = s.customVocab || "";
+  fields.llmProvider.value = s.llmProvider || "gemini";
+  fields.llmBaseUrl.value = s.llmBaseUrl || "";
+  fields.llmApiKey.value = s.llmApiKey || "";
+  fields.llmModel.value = s.llmModel || "";
   fields.maxSteps.value = s.maxSteps || 16;
   fields.confirmRisky.checked = s.confirmRisky !== false;
   fields.speakReplies.checked = s.speakReplies !== false;
   fields.useAgentTabGroup.checked = s.useAgentTabGroup !== false;
+  updateProviderVisibility();
   loadSessions();
 }
+
+fields.llmProvider.addEventListener("change", () => {
+  const p = fields.llmProvider.value;
+  const def = PROVIDER_DEFAULTS[p];
+  if (def && p !== "gemini") {
+    fields.llmBaseUrl.value = def.baseUrl;
+    fields.llmModel.value = def.model;
+  }
+  updateProviderVisibility();
+});
+
+testLlmBtn.addEventListener("click", async () => {
+  const p = fields.llmProvider.value;
+  if (p === "gemini") {
+    testKeyBtn.click();
+    llmStatus.textContent = "Testing Gemini key above…";
+    return;
+  }
+  const baseUrl = (fields.llmBaseUrl.value.trim() || PROVIDER_DEFAULTS[p].baseUrl).replace(/\/+$/, "");
+  const key = fields.llmApiKey.value.trim();
+  const headers = {};
+  if (key) headers["Authorization"] = `Bearer ${key}`;
+  llmStatus.textContent = "Checking…";
+  llmStatus.className = "badge";
+  try {
+    const res = await fetch(`${baseUrl}/models`, { headers });
+    if (!res.ok) {
+      llmStatus.textContent = `Error (${res.status})`;
+      llmStatus.className = "badge err";
+      return;
+    }
+    llmStatus.textContent = `Connected ✓ (${p})`;
+    llmStatus.className = "badge ok";
+  } catch (e) {
+    llmStatus.textContent = `Failed: ${e.message || e}`;
+    llmStatus.className = "badge err";
+  }
+});
 
 async function loadSessions() {
   try {
@@ -284,6 +352,10 @@ saveBtn.addEventListener("click", async () => {
     copyMode: fields.copyMode.value,
     ambientLevel: fields.ambientLevel.checked,
     customVocab: fields.customVocab.value.trim(),
+    llmProvider: fields.llmProvider.value,
+    llmBaseUrl: fields.llmBaseUrl.value.trim(),
+    llmApiKey: fields.llmApiKey.value.trim(),
+    llmModel: fields.llmModel.value.trim(),
     maxSteps: Math.max(3, Math.min(30, Number(fields.maxSteps.value) || 16)),
     confirmRisky: fields.confirmRisky.checked,
     speakReplies: fields.speakReplies.checked,

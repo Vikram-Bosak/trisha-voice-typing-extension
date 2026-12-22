@@ -413,3 +413,72 @@ function readPageTextFn(limit = 7500) {
   const text = (root ? root.innerText : "").replace(/\n\s*\n+/g, "\n").trim();
   return text.slice(0, limit);
 }
+
+// Convert Gemini tool declarations into standard OpenAI-compatible JSON Schema tools
+// so ANY provider (OpenAI, OpenRouter, Groq, Ollama, LM Studio, DeepSeek, Custom) works!
+function lowerSchemaTypes(schema) {
+  if (!schema || typeof schema !== "object") return schema;
+  if (Array.isArray(schema)) return schema.map(lowerSchemaTypes);
+  const out = {};
+  for (const [k, v] of Object.entries(schema)) {
+    if (k === "type" && typeof v === "string") {
+      out[k] = v.toLowerCase();
+    } else if (k === "properties" && v && typeof v === "object") {
+      const props = {};
+      for (const [pk, pv] of Object.entries(v)) {
+        props[pk] = lowerSchemaTypes(pv);
+      }
+      out[k] = props;
+    } else if (k === "items") {
+      out[k] = lowerSchemaTypes(v);
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+function getOpenAITools() {
+  const decls = (GEMINI_TOOLS[0] && GEMINI_TOOLS[0].functionDeclarations) || [];
+  return decls.map((d) => ({
+    type: "function",
+    function: {
+      name: d.name,
+      description: d.description,
+      parameters: lowerSchemaTypes(d.parameters || { type: "OBJECT", properties: {} })
+    }
+  }));
+}
+
+const LLM_PROVIDER_PRESETS = {
+  gemini: {
+    label: "Google Gemini",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+    defaultModel: "auto",
+    needsKey: true
+  },
+  openai: {
+    label: "OpenAI",
+    baseUrl: "https://api.openai.com/v1",
+    defaultModel: "gpt-4o-mini",
+    needsKey: true
+  },
+  openrouter: {
+    label: "OpenRouter (Claude, DeepSeek, Llama, Qwen…)",
+    baseUrl: "https://openrouter.ai/api/v1",
+    defaultModel: "google/gemini-2.5-flash",
+    needsKey: true
+  },
+  groq: {
+    label: "Groq (Fast Open-Source)",
+    baseUrl: "https://api.groq.com/openai/v1",
+    defaultModel: "llama-3.3-70b-versatile",
+    needsKey: true
+  },
+  ollama: {
+    label: "Ollama / LM Studio / Custom OpenAI URL",
+    baseUrl: "http://localhost:11434/v1",
+    defaultModel: "qwen2.5:7b",
+    needsKey: false
+  }
+};

@@ -13,6 +13,10 @@ const DEFAULTS = {
   language: "hi-IN",   // "hi-IN" | "en-IN" | "en-US" | "auto"
   geminiApiKey: "",
   geminiModel: "auto",
+  llmProvider: "gemini",   // "gemini" | "openai" | "openrouter" | "groq" | "ollama"
+  llmBaseUrl: "",          // optional override (used for ollama/LM Studio/custom URL)
+  llmApiKey: "",           // key for OpenAI / OpenRouter / Groq / Custom
+  llmModel: "",            // model name for non-Gemini providers
   showText: true,
   autoSpace: true,
   voicePunctuation: true,
@@ -221,8 +225,15 @@ async function handleAgentVoiceInput(rawText) {
 }
 
 async function dispatchAgentCommand(command) {
-  const apiKey = (settings.geminiApiKey || "").trim();
-  const [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  const provider = (settings.llmProvider || "gemini").toLowerCase();
+  const apiKey = provider === "gemini"
+    ? (settings.geminiApiKey || "").trim()
+    : (settings.llmApiKey || "").trim();
+  const model = provider === "gemini"
+    ? (settings.geminiModel || "auto")
+    : (settings.llmModel || "").trim();
+  const baseUrl = (settings.llmBaseUrl || "").trim();
+
   const pushPill = (mode, text, detail, extra = {}) => {
     chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([tab]) => {
       if (tab && tab.id != null && tab.id !== globalMicTabId) {
@@ -231,8 +242,8 @@ async function dispatchAgentCommand(command) {
     }).catch(() => {});
   };
 
-  if (!apiKey) {
-    pushPill("warning", "Add Gemini API key", "Open Trisha Settings for Browser Agent");
+  if (provider !== "ollama" && !apiKey) {
+    pushPill("warning", `Add ${provider} API key`, "Open Trisha Settings for Browser Agent");
     return;
   }
 
@@ -242,8 +253,10 @@ async function dispatchAgentCommand(command) {
   await runTrishaBrowserAgent(
     command,
     {
+      provider,
+      baseUrl,
       apiKey,
-      model: settings.geminiModel || "auto",
+      model,
       maxSteps: settings.maxSteps || 16,
       confirmRisky: settings.confirmRisky !== false,
       useAgentTabGroup: settings.useAgentTabGroup !== false
