@@ -15,7 +15,7 @@ const DEFAULTS = {
   endSilenceMs: 700,
   orbPosition: "top",  // "top" | "corner" | "custom"
   orbCustomPos: null,  // { x, y }
-  ambientLevel: false,
+  ambientLevel: true,
   customVocab: ""
 };
 
@@ -263,12 +263,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       sendToTopFrame(tabId, {
         type: "trisha:pillState",
         mode: settings.muted ? "muted" : "listening",
-        text: settings.muted ? "Mic muted" : "Listening…",
+        text: settings.muted ? "Muted" : "Listening…",
         detail: ""
       });
     } else {
       clearFocusIfMatches(tabId, frameId);
-      sendToTopFrame(tabId, { type: "trisha:pillState", mode: settings.muted ? "muted" : "idle", text: "", detail: "" });
+      sendToTopFrame(tabId, {
+        type: "trisha:pillState",
+        mode: settings.muted ? "muted" : "idle",
+        text: settings.muted ? "Muted" : "Ready…",
+        detail: ""
+      });
     }
     sendResponse({ ok: true });
     return false;
@@ -349,8 +354,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       sendToTopFrame(focusedTarget.tabId, {
         type: "trisha:pillState",
         mode: msg.talking ? "listening" : "typing",
-        text: msg.talking ? "Listening…" : "Transcribing…",
-        detail: msg.talking ? "" : ""
+        text: msg.talking ? "Listening…" : "Working…",
+        detail: ""
       });
     }
     return false;
@@ -375,7 +380,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       sendToTopFrame(target.tabId, {
         type: "trisha:pillState",
         mode: "typing",
-        text: "Typed",
+        text: "Working…",
         detail: settings.showText ? `You: ${msg.text}` : ""
       });
       setTimeout(() => {

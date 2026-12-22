@@ -11,24 +11,24 @@ const demoFocusBadge = document.getElementById("demoFocusBadge");
 const copyExtUrl = document.getElementById("copyExtUrl");
 
 const GLOW_HEX = {
-  idle: "#4F46E5",
+  idle: "#2563EB",
   listening: "#DC2626",
   typing: "#2563EB",
   muted: "#64748B"
 };
 
 const CAPTIONS = {
-  idle: "Idle Mode — Lub-dub heartbeat blink while waiting for a typing box",
-  listening: "Listening Mode — Red glow + 28 voice-reactive equalizer bars",
-  typing: "Typing Mode — Inserting real-time text directly at the blinking cursor",
+  idle: "Ready Mode — Always-on 28-bar radial equalizer waiting for a blinking cursor",
+  listening: "Listening Mode — Mic active & reacting live to your voice inside a typing box",
+  typing: "Working Mode — Always-on 28-bar radial equalizer + royal blue glow",
   muted: "Muted Mode — Mic is off; click the orb or press Alt+Shift+M to unmute"
 };
 
 const LABELS = {
-  idle: "",
+  idle: "Ready…",
   listening: "Listening…",
-  typing: "Typing…",
-  muted: "Mic muted"
+  typing: "Working…",
+  muted: "Muted"
 };
 
 const orbImg = new Image();
@@ -63,8 +63,8 @@ function stopIconSvg(isMuted) {
 }
 
 function setMode(next) {
-  mode = next in GLOW_HEX ? next : "idle";
-  demoPill.classList.toggle("compact", mode === "idle");
+  mode = next in GLOW_HEX ? next : "typing";
+  demoPill.classList.remove("compact");
   pillLabel.textContent = LABELS[mode];
   pillStop.classList.toggle("muted", mode === "muted");
   pillStop.innerHTML = stopIconSvg(mode === "muted");
@@ -122,17 +122,19 @@ function frame(ts) {
   ctx.arc(cx, cy, glowR, 0, Math.PI * 2);
   ctx.fill();
 
-  // 28 radial equalizer bars
-  if (mode === "listening" || level > 0.06) {
+  // ALWAYS-VISIBLE 28 crisp white radial equalizer bars around the orb
+  if (mode !== "muted") {
     const bars = 28;
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.88)";
-    ctx.lineWidth = 2.8;
+    ctx.strokeStyle = mode === "idle" ? "rgba(255, 255, 255, 0.9)" : "rgba(255, 255, 255, 0.96)";
+    ctx.lineWidth = 3.2;
     ctx.lineCap = "round";
     for (let i = 0; i < bars; i++) {
       const a = (Math.PI * 2 * i) / bars;
-      const wobble = 0.5 + 0.5 * Math.sin(i * 1.9 + phase * 4);
-      const ln = 2.8 + (4 + 10 * level) * wobble * (0.35 + level);
-      const r0 = rad * pulse + 3;
+      const wobble = 0.5 + 0.5 * Math.sin(i * 1.9 + phase * 3.8);
+      const ripple = mode === "idle" ? 0.16 * wobble : mode === "typing" ? 0.25 * wobble : 0.3 * wobble;
+      const amp = Math.max(ripple, level);
+      const ln = 5.0 + (3.5 + 10.5 * amp) * (0.45 + 0.55 * wobble);
+      const r0 = rad * pulse + 6;
       ctx.beginPath();
       ctx.moveTo(cx + r0 * Math.cos(a), cy + r0 * Math.sin(a));
       ctx.lineTo(cx + (r0 + ln) * Math.cos(a), cy + (r0 + ln) * Math.sin(a));
@@ -190,5 +192,5 @@ copyExtUrl.addEventListener("click", async () => {
   } catch {}
 });
 
-setMode("idle");
+setMode("typing");
 requestAnimationFrame(frame);

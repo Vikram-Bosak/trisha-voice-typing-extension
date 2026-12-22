@@ -13,9 +13,9 @@
   const BLOCKED_AUTOCOMPLETE = /(?:password|cc-number|cc-csc|cc-exp|one-time-code)/i;
 
   const GLOW_HEX = {
-    idle: "#4F46E5",
-    listening: "#DC2626",
-    typing: "#2563EB",
+    idle: "#2563EB",      // Royal blue halo + always-on 28-bar equalizer (matches screenshot)
+    listening: "#DC2626", // Active red glow while capturing voice inside a typing box
+    typing: "#2563EB",    // Working… blue glow (exact screenshot state)
     muted: "#64748B",
     warning: "#F59E0B"
   };
@@ -32,7 +32,7 @@
     endSilenceMs: 700,
     orbPosition: "top",
     orbCustomPos: null,
-    ambientLevel: false,
+    ambientLevel: true,
     customVocab: ""
   };
 
@@ -92,7 +92,9 @@
       return el;
     }
     if (el.isContentEditable && !isSensitiveField(el)) {
-      return el;
+      // Walk up to the editable root (important for WhatsApp Web / Lexical / Gmail nested spans)
+      const root = el.closest && el.closest('[contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"], [role="textbox"][contenteditable]');
+      return root && root.isContentEditable ? root : el;
     }
     if (document.designMode === "on" && document.body) {
       return document.body;
@@ -214,8 +216,20 @@
       }
     }
 
-    // Attempt 3: Fallback for contenteditable via Selection / Range API
+    // Attempt 3: Fallback for contenteditable (WhatsApp Web / Lexical / rich editors) via synthetic paste, then Range API
     if (target.isContentEditable) {
+      try {
+        const dt = new DataTransfer();
+        dt.setData("text/plain", text);
+        const pasteEvt = new ClipboardEvent("paste", {
+          clipboardData: dt,
+          bubbles: true,
+          cancelable: true
+        });
+        const handled = !target.dispatchEvent(pasteEvt);
+        if (handled) return true;
+      } catch {}
+
       try {
         const sel = window.getSelection();
         if (!sel || !sel.rangeCount) return false;
@@ -255,12 +269,12 @@
     let orbImg = null;
     let orbLoaded = false;
 
-    const H = 52;
-    const ORB = 36;
-    const SIZE = 56; // canvas box around orb so 28 equalizer bars + glow fit cleanly
+    const H = 56;
+    const ORB = 34;
+    const SIZE = 64; // canvas box around orb so 28 crisp radial equalizer bars + glow fit cleanly
 
     let mode = "idle"; // idle | listening | typing | muted | warning
-    let label = "";
+    let label = "Ready…";
     let detail = "";
     let level = 0;
     let targetLevel = 0;
@@ -289,13 +303,13 @@
           display: inline-flex;
           flex-direction: column;
           min-width: ${H}px;
-          max-width: min(460px, calc(100vw - 32px));
-          background: rgba(17, 24, 39, 0.91);
-          backdrop-filter: blur(12px);
-          -webkit-backdrop-filter: blur(12px);
-          border: 1px solid rgba(255, 255, 255, 0.16);
-          border-radius: 26px;
-          box-shadow: 0 10px 28px rgba(0, 0, 0, 0.34), 0 0 0 0.5px rgba(255,255,255,0.06) inset;
+          max-width: min(480px, calc(100vw - 32px));
+          background: rgba(13, 20, 36, 0.94);
+          backdrop-filter: blur(14px);
+          -webkit-backdrop-filter: blur(14px);
+          border: 1.5px solid rgba(255, 255, 255, 0.22);
+          border-radius: 999px;
+          box-shadow: 0 12px 32px rgba(0, 0, 0, 0.44), 0 0 0 0.5px rgba(255,255,255,0.08) inset;
           color: #ffffff;
           font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
           cursor: grab;
@@ -308,7 +322,7 @@
           cursor: grabbing;
         }
         .pill.has-detail {
-          border-radius: 20px;
+          border-radius: 22px;
         }
         .pill.hidden {
           display: none !important;
@@ -317,19 +331,14 @@
           display: flex;
           align-items: center;
           height: ${H}px;
-          padding: 0 8px 0 0;
-          gap: 6px;
-        }
-        .pill.compact .header {
-          padding: 0;
-          width: ${H}px;
-          justify-content: center;
+          padding: 0 12px 0 4px;
+          gap: 10px;
         }
         .orb-wrap {
           position: relative;
-          width: ${H}px;
-          height: ${H}px;
-          flex: 0 0 ${H}px;
+          width: ${H - 4}px;
+          height: ${H - 4}px;
+          flex: 0 0 ${H - 4}px;
           display: flex;
           align-items: center;
           justify-content: center;
@@ -337,14 +346,14 @@
         }
         canvas.orb {
           position: absolute;
-          left: ${(H - SIZE) / 2}px;
-          top: ${(H - SIZE) / 2}px;
+          left: ${(H - 4 - SIZE) / 2}px;
+          top: ${(H - 4 - SIZE) / 2}px;
           width: ${SIZE}px;
           height: ${SIZE}px;
           pointer-events: none;
         }
         .label {
-          font-size: 13px;
+          font-size: 15.5px;
           font-weight: 600;
           letter-spacing: 0.01em;
           color: #ffffff;
@@ -352,41 +361,38 @@
           overflow: hidden;
           text-overflow: ellipsis;
           padding-right: 4px;
-        }
-        .pill.compact .label,
-        .pill.compact .mute-btn {
-          display: none;
+          min-width: 72px;
         }
         .mute-btn {
-          flex: 0 0 24px;
-          width: 24px;
-          height: 24px;
-          margin-right: 4px;
+          flex: 0 0 30px;
+          width: 30px;
+          height: 30px;
           border-radius: 50%;
           border: none;
           padding: 0;
           background: #ffffff;
-          color: #111827;
+          color: #0d1424;
           display: flex;
           align-items: center;
           justify-content: center;
           cursor: pointer;
+          box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
           transition: transform 0.12s ease, background 0.15s ease;
         }
         .mute-btn:hover {
-          transform: scale(1.08);
+          transform: scale(1.07);
         }
         .mute-btn.muted {
           background: #EF4444;
           color: #ffffff;
         }
         .mute-btn svg {
-          width: 12px;
-          height: 12px;
+          width: 14px;
+          height: 14px;
           display: block;
         }
         .detail {
-          padding: 0 16px 12px 16px;
+          padding: 0 18px 12px 18px;
           font-size: 12.5px;
           line-height: 1.45;
           color: #E5E7EB;
@@ -400,7 +406,7 @@
       `;
 
       box = document.createElement("div");
-      box.className = "pill compact";
+      box.className = "pill";
       box.title = "Trisha Voice Typing — Click to Mute/Unmute, Drag to move, Double-click to reset";
 
       const header = document.createElement("div");
@@ -561,11 +567,16 @@
       }
       box.classList.remove("hidden");
 
-      const compact = !label && !detail;
-      box.classList.toggle("compact", compact);
+      // ALWAYS keep the full pill visible (exact screenshot style: orb + 28 bars + status + stop button)
       box.classList.toggle("has-detail", Boolean(detail));
 
-      labelEl.textContent = label;
+      const fallbackLabel =
+        mode === "muted" ? "Muted"
+        : mode === "listening" ? "Listening…"
+        : mode === "typing" ? "Working…"
+        : mode === "warning" ? "Notice"
+        : "Ready…";
+      labelEl.textContent = label || fallbackLabel;
       detailEl.textContent = detail;
       detailEl.classList.toggle("empty", !detail);
 
@@ -602,42 +613,45 @@
         0.6 * Math.exp(-Math.pow((t - 0.32) / 0.07, 2));
 
       let pulse = 1.0;
-      let glowA = 0.45;
+      let glowA = 0.55;
       if (mode === "idle") {
-        pulse = 1.0 + 0.055 * beat;
-        glowA = (70 + 125 * beat) / 255;
+        pulse = 1.0 + 0.045 * beat + 0.06 * level;
+        glowA = Math.min(1, (115 + 90 * beat + 90 * level) / 255);
       } else if (mode === "listening") {
-        pulse = 1.0 + 0.04 * Math.sin(phase * 2) + 0.10 * level;
-        glowA = (120 + 135 * level) / 255;
+        pulse = 1.0 + 0.04 * Math.sin(phase * 2) + 0.09 * level;
+        glowA = Math.min(1, (145 + 110 * level) / 255);
       } else if (mode === "muted") {
         pulse = 1.0 + 0.015 * Math.sin(phase);
         glowA = 0.25;
       } else {
-        pulse = 1.0 + 0.05 * Math.sin(phase);
-        glowA = 0.55;
+        pulse = 1.0 + 0.045 * Math.sin(phase) + 0.07 * level;
+        glowA = Math.min(1, (145 + 80 * level) / 255);
       }
 
       const glowHex = GLOW_HEX[mode] || GLOW_HEX.idle;
-      const glowRadius = rad * 1.48 * pulse;
-      const grad = ctx.createRadialGradient(cx, cy, rad * 0.4, cx, cy, glowRadius);
-      grad.addColorStop(0.45, hexToRgba(glowHex, glowA));
+      const glowRadius = rad * 1.62 * pulse;
+      const grad = ctx.createRadialGradient(cx, cy, rad * 0.45, cx, cy, glowRadius);
+      grad.addColorStop(0.5, hexToRgba(glowHex, glowA));
       grad.addColorStop(1.0, hexToRgba(glowHex, 0));
       ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.arc(cx, cy, glowRadius, 0, Math.PI * 2);
       ctx.fill();
 
-      // 28 radial equalizer bars moving with your voice (exact port from vani/overlay.py)
-      if ((mode === "listening" || level > 0.06) && mode !== "muted") {
+      // ALWAYS-VISIBLE 28 crisp white radial equalizer bars around the orb (matches user screenshot!)
+      if (mode !== "muted") {
         const bars = 28;
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
-        ctx.lineWidth = 1.65;
+        const barAlpha = mode === "idle" ? 0.88 : 0.96;
+        ctx.strokeStyle = `rgba(255, 255, 255, ${barAlpha})`;
+        ctx.lineWidth = 1.9;
         ctx.lineCap = "round";
         for (let i = 0; i < bars; i++) {
           const a = (Math.PI * 2 * i) / bars;
-          const wobble = 0.5 + 0.5 * Math.sin(i * 1.9 + phase * 4);
-          const ln = 1.4 + (2 + 5.5 * level) * wobble * (0.35 + level);
-          const r0 = rad * pulse + 1.5;
+          const wobble = 0.5 + 0.5 * Math.sin(i * 1.9 + phase * 3.8);
+          const idleRipple = mode === "idle" ? 0.16 * wobble : 0.26 * wobble;
+          const amp = Math.max(idleRipple, level);
+          const ln = 2.6 + (2.0 + 5.8 * amp) * (0.45 + 0.55 * wobble);
+          const r0 = rad * pulse + 3.6;
           ctx.beginPath();
           ctx.moveTo(cx + r0 * Math.cos(a), cy + r0 * Math.sin(a));
           ctx.lineTo(cx + (r0 + ln) * Math.cos(a), cy + (r0 + ln) * Math.sin(a));
@@ -744,7 +758,8 @@
       src.connect(wsAnalyser);
 
       const pump = () => {
-        if (!wsAnalyser || !recActive) return;
+        if (!wsAnalyser || (!recActive && !settings.ambientLevel)) return;
+        if (!settings.enabled || settings.muted) return;
         wsAnalyser.getByteTimeDomainData(wsDataArr);
         let sum = 0;
         for (let i = 0; i < wsDataArr.length; i++) {
@@ -754,7 +769,9 @@
         const rms = Math.sqrt(sum / wsDataArr.length);
         const lvl = Math.min(1, rms * 5.2);
         updateLevel(lvl);
-        if (recActive) requestAnimationFrame(pump);
+        if (recActive || (settings.ambientLevel && settings.enabled && !settings.muted)) {
+          requestAnimationFrame(pump);
+        }
       };
       requestAnimationFrame(pump);
     } catch {
@@ -828,7 +845,7 @@
         if (finalChunk.trim()) {
           const typed = insertTextAtCursor(finalChunk);
           if (typed) {
-            updatePill("typing", "Typed", settings.showText ? `You: ${finalChunk.trim()}` : "");
+            updatePill("typing", "Working…", settings.showText ? `You: ${finalChunk.trim()}` : "");
             setTimeout(() => {
               if (recActive && getEditableTarget() && !settings.muted && settings.enabled) {
                 updatePill("listening", "Listening…", "");
@@ -911,7 +928,7 @@
 
       if (isFocused) {
         if (settings.muted) {
-          updatePill("muted", "Mic muted", "");
+          updatePill("muted", "Muted", "");
         } else if (settings.engine === "gemini") {
           if (!settings.hasGeminiKey) {
             updatePill("warning", "Add Gemini API key", "Open Trisha Settings");
@@ -922,8 +939,24 @@
           startWebSpeech();
         }
       } else {
-        stopWebSpeech();
-        updatePill(settings.muted ? "muted" : "idle", "", "");
+        // Stop speech-to-text typing immediately when cursor leaves the box!
+        clearTimeout(recRestartTimer);
+        recActive = false;
+        if (recognition) {
+          const r = recognition;
+          recognition = null;
+          try {
+            r.onend = null;
+            r.onresult = null;
+            r.onerror = null;
+            r.abort();
+          } catch {}
+        }
+        // Keep ambient voice-level equalizer bars alive if enabled, otherwise release mic
+        if (!settings.ambientLevel || settings.engine !== "webspeech" || !settings.enabled || settings.muted) {
+          stopLocalEqualizer();
+        }
+        updatePill(settings.muted ? "muted" : "idle", settings.muted ? "Muted" : "Ready…", "");
       }
     }
   }
@@ -943,7 +976,7 @@
 
     if (settings.muted) {
       stopWebSpeech();
-      updatePill("muted", target ? "Mic muted" : "", "");
+      updatePill("muted", "Muted", "");
       return;
     }
 
@@ -959,8 +992,22 @@
         startWebSpeech();
       }
     } else {
-      stopWebSpeech();
-      updatePill("idle", "", "");
+      clearTimeout(recRestartTimer);
+      recActive = false;
+      if (recognition) {
+        const r = recognition;
+        recognition = null;
+        try {
+          r.onend = null;
+          r.onresult = null;
+          r.onerror = null;
+          r.abort();
+        } catch {}
+      }
+      if (!settings.ambientLevel || settings.engine !== "webspeech") {
+        stopLocalEqualizer();
+      }
+      updatePill("idle", "Ready…", "");
     }
   }
 
@@ -1012,7 +1059,7 @@
     }
     if (IS_TOP && pill) {
       pill.mount();
-      pill.setState(settings.muted ? "muted" : "idle", "", "");
+      pill.setState(settings.muted ? "muted" : "idle", settings.muted ? "Muted" : "Ready…", "");
     }
     evaluateFocus();
   }).catch(() => {

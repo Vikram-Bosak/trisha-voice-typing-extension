@@ -104,7 +104,7 @@ async function load() {
   fields.showText.checked = s.showText !== false;
   fields.autoSpace.checked = s.autoSpace !== false;
   fields.voicePunctuation.checked = s.voicePunctuation !== false;
-  fields.ambientLevel.checked = Boolean(s.ambientLevel);
+  fields.ambientLevel.checked = s.ambientLevel !== false;
   fields.customVocab.value = s.customVocab || "";
 }
 

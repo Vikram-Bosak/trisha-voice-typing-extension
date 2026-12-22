@@ -67,13 +67,31 @@ function drawMiniOrb(ts) {
     glowA = 0.62;
   }
 
-  const grad = orbCtx.createRadialGradient(cx, cy, rad * 0.4, cx, cy, rad * 1.48 * pulse);
-  grad.addColorStop(0.45, hexToRgba(glow, glowA));
+  const grad = orbCtx.createRadialGradient(cx, cy, rad * 0.45, cx, cy, rad * 1.56 * pulse);
+  grad.addColorStop(0.5, hexToRgba(glow, glowA));
   grad.addColorStop(1, hexToRgba(glow, 0));
   orbCtx.fillStyle = grad;
   orbCtx.beginPath();
-  orbCtx.arc(cx, cy, rad * 1.48 * pulse, 0, Math.PI * 2);
+  orbCtx.arc(cx, cy, rad * 1.56 * pulse, 0, Math.PI * 2);
   orbCtx.fill();
+
+  if (state.enabled && !state.muted) {
+    const bars = 28;
+    orbCtx.strokeStyle = "rgba(255, 255, 255, 0.9)";
+    orbCtx.lineWidth = 2.2;
+    orbCtx.lineCap = "round";
+    for (let i = 0; i < bars; i++) {
+      const a = (Math.PI * 2 * i) / bars;
+      const wobble = 0.5 + 0.5 * Math.sin(i * 1.9 + tSec * 4.5);
+      const amp = focusActive ? 0.55 * wobble : 0.2 * wobble;
+      const ln = 3.2 + 6 * amp;
+      const r0 = rad * pulse + 4;
+      orbCtx.beginPath();
+      orbCtx.moveTo(cx + r0 * Math.cos(a), cy + r0 * Math.sin(a));
+      orbCtx.lineTo(cx + (r0 + ln) * Math.cos(a), cy + (r0 + ln) * Math.sin(a));
+      orbCtx.stroke();
+    }
+  }
 
   const size = rad * 2 * pulse;
   orbCtx.save();

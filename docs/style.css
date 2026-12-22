@@ -222,12 +222,12 @@ h1 {
 .trisha-pill {
   display: inline-flex;
   align-items: center;
-  height: 58px;
-  background: rgba(17, 24, 39, 0.94);
-  border: 1px solid rgba(255, 255, 255, 0.17);
+  height: 60px;
+  background: rgba(13, 20, 36, 0.94);
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
   border-radius: 999px;
-  padding: 0 12px 0 0;
-  gap: 8px;
+  padding: 0 12px 0 4px;
+  gap: 10px;
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48);
   transition: all 0.2s ease;
 }
@@ -254,18 +254,19 @@ h1 {
 }
 
 .pill-label {
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 600;
   color: #fff;
   padding-right: 4px;
+  min-width: 78px;
 }
 
 .pill-stop {
-  width: 24px;
-  height: 24px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
   background: #fff;
-  color: #111827;
+  color: #0d1424;
   display: inline-flex;
   align-items: center;
   justify-content: center;
