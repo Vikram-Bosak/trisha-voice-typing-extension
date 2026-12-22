@@ -326,14 +326,14 @@ async function agentMouseClick(tabId, x, y, label = "Click") {
   // Show real visible SVG arrow smoothly gliding BEFORE the click lands!
   await agentShowCursorRipple(tabId, x, y, "click", label, sx, sy);
   // Smooth human-like mouse glide via CDP so real :hover states fire live
-  const steps = 10;
+  const steps = 8;
   for (let i = 1; i <= steps; i++) {
     const t = i / steps;
     const ease = 1 - Math.pow(1 - t, 2);
     const cx = sx + (x - sx) * ease;
     const cy = sy + (y - sy) * ease;
     await agentCdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", x: cx, y: cy });
-    await new Promise((r) => setTimeout(r, 12));
+    await new Promise((r) => setTimeout(r, 8));
   }
   agentLastMouse = { x, y };
   await agentCdp(tabId, "Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
@@ -463,10 +463,17 @@ function getSiteRule(urlStr, siteRules) {
   return "default";
 }
 
-function buildEffectiveSystemPrompt(userMemory) {
+function buildEffectiveSystemPrompt(userMemory, execMode = "act") {
   const mem = String(userMemory || "").trim();
-  if (!mem) return SYSTEM_PROMPT;
-  return `${SYSTEM_PROMPT}\n\nUser Personal Memory (always remember & follow in every chat):\n${mem.slice(0, 1200)}`;
+  const modeNote =
+    execMode === "guide"
+      ? "\n\nCURRENT MODE: GUIDE MODE (FreeFall-style). Highlight & explain where the user should click using `guide_point` — DO NOT click or modify anything!"
+      : execMode === "dry-run"
+        ? "\n\nCURRENT MODE: DRY-RUN MODE (preview only). Emit the exact actions you would take; the executor will visually preview them without modifying anything."
+        : "";
+  const base = `${SYSTEM_PROMPT}${modeNote}`;
+  if (!mem) return base;
+  return `${base}\n\nUser Personal Memory (always remember & follow in every chat):\n${mem.slice(0, 1200)}`;
 }
 
 // Compact older DOM snapshot text safely in-place (NEVER drops/splits tool_calls or functionResponse turns!)
@@ -499,6 +506,53 @@ async function agentExecTool(name, args, hooks) {
   const activeTab = await agentActiveTab();
   const tabId = activeTab ? activeTab.id : null;
   const activeRule = activeTab ? getSiteRule(activeTab.url, hooks.siteRules) : "default";
+  const execMode = hooks.execMode || "act";
+
+  // FreeFall-style Batch Actions burst: executes 2–8 sequential steps with ZERO intermediate LLM wait!
+  if (name === "batch_actions") {
+    const list = Array.isArray(args.actions) ? args.actions.slice(0, 8) : [];
+    if (!list.length) return { error: "batch_actions received empty list." };
+    const summary = [];
+    for (let i = 0; i < list.length; i++) {
+      if (agentStopRequested) {
+        summary.push(`[${i + 1}] stopped`);
+        break;
+      }
+      const item = list[i] || {};
+      const toolName = String(item.tool || "").trim();
+      if (!toolName || toolName === "batch_actions") continue;
+      const t0 = Date.now();
+      const subRes = await agentExecTool(toolName, item, hooks);
+      const ms = Date.now() - t0;
+      const out = (subRes && (subRes.result || subRes.error)) || "ok";
+      summary.push(`[${i + 1}] ${toolName} (${ms}ms): ${out}`);
+      if (subRes && subRes.error) {
+        return { error: `Batch stopped at step ${i + 1} (${toolName}): ${subRes.error}`, batchLog: summary };
+      }
+    }
+    return { result: `Batch done (${summary.length} actions): ${summary.join(" | ")}` };
+  }
+
+  // FreeFall-style Guide Mode annotation tool (highlights with arrow + note, NEVER clicks!)
+  if (name === "guide_point") {
+    if (tabId == null || !agentIsScriptable(activeTab.url)) return { error: "Cannot annotate this tab." };
+    const box = await agentGetElementBox(tabId, args.id);
+    if (!box) return { error: `Element [${args.id}] not found.` };
+    await agentShowCursorRipple(tabId, box.x, box.y, "hover", args.note || `Here: ${String(box.label || "").slice(0, 18)}`);
+    return { result: `Pointed at [${args.id}] "${String(box.label || "").trim()}" (no click).` };
+  }
+
+  // FreeFall-style Guide / Dry-Run safety gate: preview mutating actions visually without executing!
+  const mutating = ["click", "click_at", "type_text", "select_option", "press_key", "navigate", "new_tab", "close_tabs"];
+  if ((execMode === "dry-run" || execMode === "guide") && mutating.includes(name)) {
+    if (tabId != null && agentIsScriptable(activeTab.url) && args.id != null) {
+      const box = await agentGetElementBox(tabId, args.id).catch(() => null);
+      if (box && !box.blocked) {
+        await agentShowCursorRipple(tabId, box.x, box.y, "hover", `${execMode === "guide" ? "Guide" : "Dry-run"}: ${name}`);
+      }
+    }
+    return { result: `[${execMode.toUpperCase()} preview — no action executed] Would run ${name}(${JSON.stringify(args).slice(0, 100)})` };
+  }
 
   // Strictly block interactions on Firewall-blocked domains
   if (activeRule === "block" && ["click", "click_at", "type_text", "select_option", "press_key", "read_page", "extract_table", "hover"].includes(name)) {
@@ -570,7 +624,7 @@ async function agentExecTool(name, args, hooks) {
           args: [args.id]
         });
       }
-      await new Promise((r) => setTimeout(r, 380));
+      await new Promise((r) => setTimeout(r, 260));
       return { result: `Clicked [${args.id}] "${String(box.label).trim()}"` };
     }
     case "click_at": {
@@ -948,12 +1002,13 @@ async function runOpenAICompatAgent(cmd, opts, hooks, sessionRecord) {
     : `${historyNote}User command: ${cmd}\n\nCurrent browser state:\n${initialState}`;
 
   let messages = [
-    { role: "system", content: buildEffectiveSystemPrompt(opts.userMemory) },
+    { role: "system", content: buildEffectiveSystemPrompt(opts.userMemory, opts.execMode || "act") },
     { role: "user", content: firstUserContent }
   ];
 
   const maxSteps = Math.max(3, Math.min(30, Number(opts.maxSteps) || 16));
   let finalReply = "";
+  let lastStateSig = initialState;
 
   for (let step = 1; step <= maxSteps; step++) {
     if (agentStopRequested) {
@@ -1018,11 +1073,13 @@ async function runOpenAICompatAgent(cmd, opts, hooks, sessionRecord) {
       const liveEntry = { step, tool: fnName, args: fnArgs, ts: stepTime, state: "running", outcome: "" };
       if (hooks.onStep) hooks.onStep(liveEntry, step, maxSteps);
       hooks.onStatus("typing", `Working… (${fnName})`, "");
+      const stepStartMs = Date.now();
       let result;
       try {
         result = await agentExecTool(fnName, fnArgs, {
           confirmRisky: opts.confirmRisky !== false,
           safetyMode: opts.safetyMode || "ask",
+          execMode: opts.execMode || "act",
           siteRules: opts.siteRules || [],
           useAgentTabGroup: opts.useAgentTabGroup !== false,
           askConfirm: hooks.askConfirm,
@@ -1033,11 +1090,13 @@ async function runOpenAICompatAgent(cmd, opts, hooks, sessionRecord) {
         result = { error: String((e && e.message) || e) };
       }
 
+      const durationMs = Date.now() - stepStartMs;
       const outcomeText = (result && (result.result || result.error || (result.compiledCount != null ? `${result.compiledCount} tabs` : "ok"))) || "ok";
       liveEntry.state = result && result.error ? "error" : "done";
       liveEntry.outcome = outcomeText;
+      liveEntry.durationMs = durationMs;
       if (hooks.onStep) hooks.onStep(liveEntry, step, maxSteps);
-      sessionRecord.steps.push({ step, tool: fnName, args: fnArgs, outcome: outcomeText });
+      sessionRecord.steps.push({ step, tool: fnName, args: fnArgs, outcome: outcomeText, durationMs });
 
       if (result && result.__imageBase64) {
         pendingImage = `data:${result.__mimeType || "image/jpeg"};base64,${result.__imageBase64}`;
@@ -1055,18 +1114,22 @@ async function runOpenAICompatAgent(cmd, opts, hooks, sessionRecord) {
 
     const tabNow = await agentActiveTab();
     const nextState = await agentBuildState(tabNow);
+    const stateText = nextState === lastStateSig
+      ? "Updated browser state: (unchanged from previous step — change-gated to save latency/tokens)"
+      : `Updated browser state:\n${nextState}`;
+    lastStateSig = nextState;
     if (pendingImage) {
       messages.push({
         role: "user",
         content: [
-          { type: "text", text: `Updated browser state:\n${nextState}` },
+          { type: "text", text: stateText },
           { type: "image_url", image_url: { url: pendingImage } }
         ]
       });
     } else {
       messages.push({
         role: "user",
-        content: `Updated browser state:\n${nextState}`
+        content: stateText
       });
     }
   }
@@ -1145,6 +1208,7 @@ async function runTrishaBrowserAgent(commandText, opts, hooks) {
 
     const maxSteps = Math.max(3, Math.min(30, Number(opts.maxSteps) || 16));
     let finalReply = "";
+    let lastStateSig = initialState;
 
     for (let step = 1; step <= maxSteps; step++) {
       if (isStale()) {
@@ -1166,7 +1230,7 @@ async function runTrishaBrowserAgent(commandText, opts, hooks) {
             signal: controller.signal,
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              systemInstruction: { parts: [{ text: buildEffectiveSystemPrompt(opts.userMemory) }] },
+              systemInstruction: { parts: [{ text: buildEffectiveSystemPrompt(opts.userMemory, opts.execMode || "act") }] },
               contents,
               tools: GEMINI_TOOLS,
               generationConfig: { temperature: 0.2 }
@@ -1226,11 +1290,13 @@ async function runTrishaBrowserAgent(commandText, opts, hooks) {
         const liveEntry = { step, tool: call.name, args: call.args || {}, ts: stepTime, state: "running", outcome: "" };
         if (hooks.onStep) hooks.onStep(liveEntry, step, maxSteps);
         hooks.onStatus("typing", `Working… (${call.name})`, "");
+        const stepStartMs = Date.now();
         let result;
         try {
           result = await agentExecTool(call.name, call.args || {}, {
             confirmRisky: opts.confirmRisky !== false,
             safetyMode: opts.safetyMode || "ask",
+            execMode: opts.execMode || "act",
             siteRules: opts.siteRules || [],
             useAgentTabGroup: opts.useAgentTabGroup !== false,
             askConfirm: hooks.askConfirm,
@@ -1240,11 +1306,13 @@ async function runTrishaBrowserAgent(commandText, opts, hooks) {
         } catch (e) {
           result = { error: String((e && e.message) || e) };
         }
+        const durationMs = Date.now() - stepStartMs;
         const outcomeText = (result && (result.result || result.error || (result.compiledCount != null ? `${result.compiledCount} tabs` : "ok"))) || "ok";
         liveEntry.state = result && result.error ? "error" : "done";
         liveEntry.outcome = outcomeText;
+        liveEntry.durationMs = durationMs;
         if (hooks.onStep) hooks.onStep(liveEntry, step, maxSteps);
-        sessionRecord.steps.push({ step, tool: call.name, args: call.args || {}, outcome: outcomeText });
+        sessionRecord.steps.push({ step, tool: call.name, args: call.args || {}, outcome: outcomeText, durationMs });
 
         if (result && result.__imageBase64) {
           visionParts.push({ inlineData: { mimeType: result.__mimeType || "image/jpeg", data: result.__imageBase64 } });
@@ -1257,9 +1325,13 @@ async function runTrishaBrowserAgent(commandText, opts, hooks) {
 
       const tabNow = await agentActiveTab();
       const nextState = await agentBuildState(tabNow);
+      const stateText = nextState === lastStateSig
+        ? "Updated browser state: (unchanged from previous step — change-gated to save latency/tokens)"
+        : `Updated browser state:\n${nextState}`;
+      lastStateSig = nextState;
       contents.push({
         role: "user",
-        parts: [...respParts, ...visionParts, { text: `Updated browser state:\n${nextState}` }]
+        parts: [...respParts, ...visionParts, { text: stateText }]
       });
     }
 

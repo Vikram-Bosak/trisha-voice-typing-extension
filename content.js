@@ -1402,6 +1402,19 @@
     }
   });
 
+  // FreeFall-style hard global kill switch: pressing Esc twice within 700ms stops the agent immediately!
+  let lastEscAt = 0;
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Escape") return;
+    const now = Date.now();
+    if (now - lastEscAt < 700) {
+      lastEscAt = 0;
+      chrome.runtime.sendMessage({ type: "trisha:stopAgent" }).catch(() => {});
+    } else {
+      lastEscAt = now;
+    }
+  }, true);
+
   // Event listeners for instant typing-box detection (user events allow reclaiming focus in Split View)
   document.addEventListener("focusin", () => setTimeout(() => evaluateFocus(true), 0), true);
   document.addEventListener("focusout", () => setTimeout(() => evaluateFocus(false), 60), true);

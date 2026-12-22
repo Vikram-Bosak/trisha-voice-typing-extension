@@ -53,6 +53,7 @@ const TOOL_ICON = {
   new_tab: "➕", open_tabs: "🗂️", open_links: "🔗", switch_tab: "⇄", close_tabs: "✕",
   group_tabs: "🟣", compile_tabs: "📚", extract_table: "📊", search_history: "🕘",
   search_bookmarks: "⭐", copy_text: "📋", ask_user_handoff: "🙋", save_file: "💾",
+  batch_actions: "⚡", guide_point: "🧭",
   wait: "⏳", go_back: "←", go_forward: "→", reload_page: "↻"
 };
 
@@ -67,6 +68,7 @@ const SHORTCUTS = [
 let currentMode = "typing";
 let safetyMode = "ask";
 let quietMode = true;
+let execMode = "act";
 let language = "hi-IN";
 let isRunning = false;
 let isListening = false;
@@ -170,6 +172,12 @@ function renderQuietBtn() {
   quietToggle.textContent = quietMode ? "🔇 Quiet" : "🔊 Speak";
 }
 
+function renderExecBtns() {
+  document.querySelectorAll("[data-exec]").forEach((btn) => {
+    btn.classList.toggle("active", btn.getAttribute("data-exec") === execMode);
+  });
+}
+
 function renderActivity(act) {
   if (!act) return;
   latestActivity = act;
@@ -189,7 +197,9 @@ function renderActivity(act) {
       : "✗ Error";
     const step = Number(act.step) || 0;
     const max = Number(act.maxSteps) || 16;
-    taskStepMeta.textContent = `Step ${step} / ${max}`;
+    taskStepMeta.textContent = act.totalMs
+      ? `Step ${step} / ${max} • ${(act.totalMs / 1000).toFixed(1)}s`
+      : `Step ${step} / ${max}`;
     progressBar.style.width = `${status === "done" ? 100 : Math.min(96, Math.round((step / max) * 100))}%`;
     providerMeta.textContent = act.provider ? `Brain: ${act.provider}${act.model ? ` / ${act.model}` : ""}` : "";
     statusLine.textContent = status === "running" ? `Working (Step ${step})…` : status === "waiting" ? "Waiting for you…" : status === "done" ? "Done ✓" : status;
@@ -219,7 +229,8 @@ function renderActivity(act) {
     const icon = TOOL_ICON[s.tool] || "⚡";
     const head = document.createElement("div");
     head.className = "step-head";
-    head.innerHTML = `<span>${icon} Step ${s.step}: ${s.tool}</span><span class="step-time">${s.ts || ""}</span>`;
+    const msTag = typeof s.durationMs === "number" ? ` • ${s.durationMs}ms` : "";
+    head.innerHTML = `<span>${icon} Step ${s.step}: ${s.tool}</span><span class="step-time">${s.ts || ""}${msTag}</span>`;
     const detail = document.createElement("div");
     detail.className = "step-detail";
     detail.textContent = summarizeArgs(s.tool, s.args);
@@ -490,9 +501,19 @@ if (quietToggle) {
   quietToggle.addEventListener("click", () => {
     quietMode = !quietMode;
     renderQuietBtn();
-    chrome.runtime.sendMessage({ type: "trisha:updateSettings", patch: { quietMode } });
+    chrome.runtime.sendMessage({
+      type: "trisha:updateSettings",
+      patch: { quietMode, speakReplies: !quietMode }
+    });
   });
 }
+document.querySelectorAll("[data-exec]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    execMode = btn.getAttribute("data-exec") || "act";
+    renderExecBtns();
+    chrome.runtime.sendMessage({ type: "trisha:updateSettings", patch: { execMode } });
+  });
+});
 tabLive.addEventListener("click", () => switchTab("live"));
 tabHistory.addEventListener("click", () => switchTab("history"));
 stopBtn.addEventListener("click", () => chrome.runtime.sendMessage({ type: "trisha:stopAgent" }));
@@ -537,6 +558,7 @@ chrome.runtime.onMessage.addListener((msg) => {
     if (msg.settings.llmProvider) providerSelect.value = msg.settings.llmProvider;
     if (msg.settings.safetyMode) { safetyMode = msg.settings.safetyMode; renderSafetyBtn(); }
     if (typeof msg.settings.quietMode === "boolean") { quietMode = msg.settings.quietMode; renderQuietBtn(); }
+    if (msg.settings.execMode) { execMode = msg.settings.execMode; renderExecBtns(); }
     if (msg.settings.language) language = msg.settings.language;
   }
 });
@@ -547,9 +569,11 @@ chrome.runtime.sendMessage({ type: "trisha:getState" }).then((res) => {
     providerSelect.value = res.settings.llmProvider || "gemini";
     safetyMode = res.settings.safetyMode || "ask";
     quietMode = res.settings.quietMode !== false;
+    execMode = res.settings.execMode || "act";
     language = res.settings.language || "hi-IN";
     renderSafetyBtn();
     renderQuietBtn();
+    renderExecBtns();
   }
   if (res && res.configuredProviders) {
     configuredProviders = res.configuredProviders;

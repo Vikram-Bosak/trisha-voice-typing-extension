@@ -11,7 +11,7 @@
       <div class="brand">
         <canvas id="orb" width="84" height="84"></canvas>
         <div>
-          <h1>Trisha <span class="ver">v3.3.0</span></h1>
+          <h1>Trisha <span class="ver">v3.4.0</span></h1>
           <p id="statusLine" class="status">Ready</p>
         </div>
       </div>
@@ -54,6 +54,12 @@
     <div id="activeTabBar" class="active-tab-bar">
       <span class="tab-dot"></span>
       <span id="activeTabLabel">Controlling: active tab</span>
+    </div>
+
+    <div class="exec-bar" role="group" aria-label="Operating Mode (FreeFall-style)">
+      <button class="exec-btn active" type="button" data-exec="act" title="Act fast using dual-cursor mouse &amp; keyboard">⚡ Act</button>
+      <button class="exec-btn" type="button" data-exec="guide" title="Guide mode: point with arrow &amp; highlight, never click">🧭 Guide</button>
+      <button class="exec-btn" type="button" data-exec="dry-run" title="Dry-run: preview actions without clicking">🧪 Dry-run</button>
     </div>
 
     <div class="quick-bar">

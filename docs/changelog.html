@@ -27,26 +27,26 @@
 
   <main>
     <section class="cl-hero wrap">
-      <span class="pill-badge">Release History • Complete Record (v1.0.0 → v3.3.0)</span>
+      <span class="pill-badge">Release History • Complete Record (v1.0.0 → v3.4.0)</span>
       <h1>Trisha Extension <span class="grad-text">Changelog</span></h1>
       <p class="lead">
-        हर वर्जन में कौन-सा नया फीचर जुड़ा, क्या अपडेट हुआ और कौन-सी समस्या ठीक की गई — सभी 16 रिलीज़ का पूरा इतिहास नीचे दर्ज है।
+        हर वर्जन में कौन-सा नया फीचर जुड़ा, क्या अपडेट हुआ और कौन-सी समस्या ठीक की गई — सभी 17 रिलीज़ का पूरा इतिहास नीचे दर्ज है।
       </p>
 
       <div class="cta-row">
-        <a class="btn btn-primary" href="./downloads/trisha-voice-typing-extension-v3.3.0.zip" download="trisha-voice-typing-extension-v3.3.0.zip">
-          Download Latest v3.3.0 (.zip)
+        <a class="btn btn-primary" href="./downloads/trisha-voice-typing-extension-v3.4.0.zip" download="trisha-voice-typing-extension-v3.4.0.zip">
+          Download Latest v3.4.0 (.zip)
         </a>
         <a class="btn btn-ghost" href="./index.html">← वापस Home पेज पर</a>
       </div>
 
       <div class="cl-stats">
         <div class="cl-stat">
-          <strong>16</strong>
+          <strong>17</strong>
           <span>कुल रिलीज़ (Releases)</span>
         </div>
         <div class="cl-stat">
-          <strong>v3.3.0</strong>
+          <strong>v3.4.0</strong>
           <span>लेटेस्ट वर्जन (Latest)</span>
         </div>
         <div class="cl-stat">
@@ -54,7 +54,7 @@
           <span>Multi-Key Vault प्रोवाइडर</span>
         </div>
         <div class="cl-stat">
-          <strong>28 Tools</strong>
+          <strong>30 Tools</strong>
           <span>ब्राउज़र कंट्रोल टूल्स</span>
         </div>
       </div>
@@ -63,23 +63,47 @@
     <section class="wrap" style="padding-bottom: 56px;">
       <div class="cl-controls">
         <div class="cl-filters" role="group" aria-label="Filter releases">
-          <button class="mode-btn active" type="button" data-filter="all">All (16)</button>
+          <button class="mode-btn active" type="button" data-filter="all">All (17)</button>
           <button class="mode-btn" type="button" data-filter="major">Major</button>
           <button class="mode-btn" type="button" data-filter="feature">Feature</button>
           <button class="mode-btn" type="button" data-filter="fix">Fix</button>
         </div>
         <input id="clSearch" class="cl-search" type="search" placeholder="वर्जन या फीचर खोजें (उदा: Gemini, firewall, copy)…" aria-label="Search changelog">
-        <span id="clCount" class="cl-count">16 में से 16 वर्जन दिख रहे हैं</span>
+        <span id="clCount" class="cl-count">17 में से 17 वर्जन दिख रहे हैं</span>
       </div>
 
       <div id="clTimeline" class="cl-timeline">
+        <!-- v3.4.0 -->
+        <article id="v3.4.0" class="cl-entry is-latest" data-type="major feature">
+          <div class="cl-head">
+            <div class="cl-title-row">
+              <span class="cl-ver">v3.4.0</span>
+              <span class="cl-badge cl-major">Speed Engine • Latest</span>
+              <span class="cl-date">2026-12-22</span>
+            </div>
+          </div>
+          <h2>FreeFall + Skydive Speed Engine — Action Batching, Act/Guide/Dry-run &amp; Esc-Esc Stop</h2>
+          <ul>
+            <li><strong><code>batch_actions</code> Action Batching:</strong> <code>walidboulanouar/freefall</code> (39.9k stars) और OpenAI Skydive से प्रेरित — एक ही LLM टर्न में 2–8 क्रमिक एक्शन (click → type → Enter → scroll) बिना इंतज़ार तेज़ी से चलें।</li>
+            <li><strong>3 Operating Modes (Side Panel):</strong> <code>⚡ Act</code> (तेज़ डुअल-कर्सर कंट्रोल), <code>🧭 Guide</code> (<code>guide_point</code> ऐरो + हाइलाइट, क्लिक नहीं करता), और <code>🧪 Dry-run</code> (एक्शन प्रीव्यू, कोई बदलाव नहीं)।</li>
+            <li><strong><code>Esc Esc</code> Hard Kill Switch:</strong> किसी भी वेबपेज पर 700ms के भीतर दो बार <code>Esc</code> दबाते ही एजेंट तुरंत रुक जाता है।</li>
+            <li><strong>Change-Gated Snapshots + Timing Metrics:</strong> पेज न बदलने पर पूरा DOM दोबारा नहीं भेजता; हर स्टेप पर <code>ms</code> टाइमिंग और टास्क कार्ड पर कुल समय दिखता है।</li>
+            <li><strong>Spoken Replies OFF by Default:</strong> FreeFall की तरह डिफ़ॉल्ट साइलेंट/लिखित आउटपुट (चाहें तो Side Panel में <code>🔊 Speak</code> से कभी भी ऑन करें) और तेज़ CDP ग्लाइड (<code>8ms</code>/step)।</li>
+          </ul>
+          <div class="cl-entry-footer">
+            <a class="cl-btn cl-btn-dl" href="./downloads/trisha-voice-typing-extension-v3.4.0.zip" download="trisha-voice-typing-extension-v3.4.0.zip">⬇ Download v3.4.0 .zip</a>
+            <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/tag/v3.4.0" target="_blank" rel="noopener">Release Notes ↗</a>
+          </div>
+        </article>
+
         <!-- v3.3.0 -->
-        <article id="v3.3.0" class="cl-entry is-latest" data-type="major fix feature">
+        <article id="v3.3.0" class="cl-entry" data-type="major fix feature">
           <div class="cl-head">
             <div class="cl-title-row">
               <span class="cl-ver">v3.3.0</span>
-              <span class="cl-badge cl-major">Operator • Latest</span>
+              <span class="cl-badge cl-major">Operator</span>
               <span class="cl-date">2026-12-22</span>
+              <span class="cl-hash">581a23b</span>
             </div>
           </div>
           <h2>Quiet Action-First Operator, Dual-Cursor Tab Lock, Non-Stop Mic &amp; Google Account Switch</h2>
@@ -90,7 +114,7 @@
             <li><strong>Google Account / Email Switching &amp; Speed Boost:</strong> अकाउंट अवतार मेनू (<code>ogs.google.com</code> iframe) के लिए <code>look</code> + <code>click_at</code> निर्देश, और कम डिले (<code>400ms</code> SPA settle, <code>12ms</code> CDP glide, <code>380ms</code> click wait) से तेज़ रियल-टाइम कंट्रोल।</li>
           </ul>
           <div class="cl-entry-footer">
-            <a class="cl-btn cl-btn-dl" href="./downloads/trisha-voice-typing-extension-v3.3.0.zip" download="trisha-voice-typing-extension-v3.3.0.zip">⬇ Download v3.3.0 .zip</a>
+            <a class="cl-btn cl-btn-dl" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/download/v3.3.0/trisha-voice-typing-extension-v3.3.0.zip">⬇ Download v3.3.0 .zip</a>
             <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/tag/v3.3.0" target="_blank" rel="noopener">Release Notes ↗</a>
           </div>
         </article>
@@ -454,11 +478,11 @@
 
   <footer class="footer wrap">
     <div>
-      <strong>Trisha Voice Typing &amp; Browser Agent</strong> • Complete Changelog (v1.0.0 – v3.3.0)
+      <strong>Trisha Voice Typing &amp; Browser Agent</strong> • Complete Changelog (v1.0.0 – v3.4.0)
     </div>
     <div class="footer-links">
       <a href="./index.html">Home</a>
-      <a href="./downloads/trisha-voice-typing-extension-v3.3.0.zip" download="trisha-voice-typing-extension-v3.3.0.zip">Download v3.3.0 .zip</a>
+      <a href="./downloads/trisha-voice-typing-extension-v3.4.0.zip" download="trisha-voice-typing-extension-v3.4.0.zip">Download v3.4.0 .zip</a>
       <a href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension" target="_blank" rel="noopener">Source Code</a>
       <a href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases" target="_blank" rel="noopener">All Releases</a>
     </div>

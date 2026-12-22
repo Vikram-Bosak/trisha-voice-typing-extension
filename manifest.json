@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Trisha Voice Typing & Browser Agent",
-  "version": "3.3.0",
-  "description": "All-in-One Chrome extension: Voice Typing + Auto-Copy, Action-First Quiet Operator (Skydive-style dual cursor), always-on agent mic watchdog, Google account switch, Side Panel & Multi-Key Vault.",
+  "version": "3.4.0",
+  "description": "All-in-One Chrome extension with Voice Typing + Auto-Copy, FreeFall/Skydive Speed Engine (Action Batching, Act/Guide/Dry-run, Esc-Esc stop, change-gated snapshots, step timing), dual-cursor control & Multi-Key Vault.",
   "permissions": [
     "storage",
     "offscreen",

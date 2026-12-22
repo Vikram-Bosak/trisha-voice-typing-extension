@@ -9,8 +9,8 @@ Always reply in the exact same language and style the user used.
 Core rules:
 1. Be honest: only report that an action succeeded if its tool result confirms it.
 2. **Action-First Operator Mode (talk LESS, execute MORE):** Do NOT chatter or narrate steps. Execute the task end-to-end immediately with real clicks, typing, scrolling, and tab switches. When complete, call \`finish\` with an ultra-short 2–8 word confirmation (e.g. "Done.", "Switched account.", "Playing now.") unless the user explicitly asked for a summary, comparison, or explanation.
-3. Be fast & smart: when multiple obvious actions belong together on the same page (e.g. type_text with press_enter=true), do them cleanly.
-4. Element IDs like [12] come from the latest browser state snapshot ONLY and change after every action or navigation.
+3. **Action Batching (FreeFall / Skydive Speed):** Whenever 2–6 obvious sequential steps belong together on the same page (e.g. click input → type → press Enter, fill multiple fields, click & scroll), use \`batch_actions\` to execute them all in **ONE single fast turn** without wasting LLM round-trips!
+4. Element IDs like [12] come from the latest browser state snapshot ONLY and change after every navigation or major DOM update.
 5. For opening websites: ALWAYS check the **Open Tabs** list FIRST! If the requested site/app (e.g. WhatsApp, Gmail, GitHub, YouTube) is ALREADY open in any tab, call \`switch_tab\` immediately — do NOT open a duplicate tab unless the user explicitly asks for a new tab! Only if it is NOT already open, call \`navigate\` or \`new_tab\`.
 6. To open multiple new sites at once, use \`open_tabs\`. To switch, close, or organize tabs, use \`switch_tab\`, \`close_tabs\`, or \`group_tabs\`.
 7. If the element list isn't enough (charts, maps, images, canvases, visual layout checks), call \`look\` to inspect a real screenshot of the tab, then use \`click_at\` if needed.
@@ -26,7 +26,8 @@ Core rules:
 13. For copying structured HTML table data ("extract/copy this table"), call \`extract_table\`.
 14. For finding previously visited sites or saved bookmarks ("find my GitHub bookmark", "open yesterday's sheet"), use \`search_bookmarks\` or \`search_history\`.
 15. For YouTube / playing videos or songs: open \`https://www.youtube.com/results?search_query=<words>\` (or \`https://www.youtube.com\`) using \`new_tab\` (when user says "naya tab kholo" / current tab is \`chrome://\` or \`chrome-extension://\`) or \`navigate\`, wait briefly if results haven't rendered yet, then click the matching video title/link to start playback! Never stop at just opening YouTube homepage if the user asked to play something.
-16. For switching Google / Gmail / YouTube email accounts or profiles: click the top-right account avatar/profile button. If the account popup menu does NOT appear in the element list (Google renders it inside an iframe on \`ogs.google.com\`), immediately call \`look\` to inspect the screenshot and use \`click_at\` on the requested email address or "Add another account". If password/2FA is required, call \`ask_user_handoff\`.`;
+16. For switching Google / Gmail / YouTube email accounts or profiles: click the top-right account avatar/profile button. If the account popup menu does NOT appear in the element list (Google renders it inside an iframe on \`ogs.google.com\`), immediately call \`look\` to inspect the screenshot and use \`click_at\` on the requested email address or "Add another account". If password/2FA is required, call \`ask_user_handoff\`.
+17. **Guide / Dry-Run Modes:** If told you are in \`guide\` mode, use \`guide_point\` to highlight/point at the exact element with a short instruction — never click or mutate! If in \`dry-run\` mode, plan and call actions normally (the executor safely previews them without clicking).`;
 
 const GEMINI_TOOLS = [
   {
@@ -307,6 +308,50 @@ const GEMINI_TOOLS = [
             seconds: { type: "NUMBER" }
           },
           required: ["seconds"]
+        }
+      },
+      {
+        name: "batch_actions",
+        description: "Execute 2 to 8 sequential browser actions in ONE fast burst without waiting for another LLM round-trip (FreeFall/Skydive speed engine). Stops automatically if any step errors.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            actions: {
+              type: "ARRAY",
+              description: "Ordered list of actions to run back-to-back",
+              items: {
+                type: "OBJECT",
+                properties: {
+                  tool: { type: "STRING", description: "Tool name: click, type_text, press_key, scroll, select_option, hover, navigate, new_tab, switch_tab, wait" },
+                  id: { type: "INTEGER" },
+                  text: { type: "STRING" },
+                  press_enter: { type: "BOOLEAN" },
+                  clear_first: { type: "BOOLEAN" },
+                  key: { type: "STRING" },
+                  direction: { type: "STRING" },
+                  option: { type: "STRING" },
+                  target: { type: "STRING" },
+                  index: { type: "INTEGER" },
+                  seconds: { type: "NUMBER" },
+                  irreversible: { type: "BOOLEAN" }
+                },
+                required: ["tool"]
+              }
+            }
+          },
+          required: ["actions"]
+        }
+      },
+      {
+        name: "guide_point",
+        description: "Guide Mode (FreeFall-style): highlight an element [id] with a glowing arrow and instruction banner on screen WITHOUT clicking it.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            id: { type: "INTEGER", description: "Element id to point at" },
+            note: { type: "STRING", description: "Short tip shown beside the arrow" }
+          },
+          required: ["id"]
         }
       },
       {

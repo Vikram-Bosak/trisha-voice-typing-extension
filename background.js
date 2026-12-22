@@ -28,8 +28,9 @@ const DEFAULTS = {
   autoCopy: true,
   copyMode: "session", // "session" | "phrase"
   confirmRisky: true,
-  speakReplies: true,
-  quietMode: true, // Action-First Operator mode (like Skydive): talk less, execute more!
+  speakReplies: false, // FreeFall default: spoken replies OFF by default (fast & silent); toggle anytime in Side Panel!
+  quietMode: true,     // Action-First Operator mode (like Skydive): talk less, execute more!
+  execMode: "act",     // FreeFall operating modes: "act" | "guide" | "dry-run"
   requireWakeWord: false, // Default OFF in Switch 2 so every spoken command runs immediately!
   geminiVoice: "Kore",    // Natural Gemini TTS voice (same default as trisha-voice-agent)
   voiceStyle: "Speak warmly and naturally in Hindi or English matching the message",
@@ -218,8 +219,9 @@ function sanitizeForContent(s) {
     copyMode: s.copyMode || "session",
     appMode: s.appMode || "typing",
     confirmRisky: s.confirmRisky !== false,
-    speakReplies: s.speakReplies !== false,
+    speakReplies: Boolean(s.speakReplies),
     quietMode: s.quietMode !== false,
+    execMode: s.execMode || "act",
     requireWakeWord: Boolean(s.requireWakeWord),
     geminiVoice: s.geminiVoice || "Kore",
     voiceStyle: s.voiceStyle || "",
@@ -470,6 +472,7 @@ async function dispatchAgentCommand(command, extraOpts = {}) {
   const mySeq = ++activeDispatchSeq;
   const isCurrent = () => mySeq === activeDispatchSeq;
 
+  const runStartedAt = Date.now();
   agentAwakeUntil = Date.now() + 30000;
   activityState = {
     running: true,
@@ -477,8 +480,10 @@ async function dispatchAgentCommand(command, extraOpts = {}) {
     command,
     provider,
     model: model || "auto",
+    execMode: settings.execMode || "act",
     step: 0,
     maxSteps: settings.maxSteps || 16,
+    totalMs: 0,
     steps: [],
     reply: "",
     pendingPrompt: null
@@ -496,6 +501,7 @@ async function dispatchAgentCommand(command, extraOpts = {}) {
       maxSteps: settings.maxSteps || 16,
       confirmRisky: settings.confirmRisky !== false,
       safetyMode: settings.safetyMode || "ask",
+      execMode: settings.execMode || "act",
       siteRules: Array.isArray(settings.siteRules) ? settings.siteRules : [],
       userMemory: settings.userMemory || "",
       attachedImage: extraOpts.attachedImage || null,
@@ -533,12 +539,13 @@ async function dispatchAgentCommand(command, extraOpts = {}) {
         lastAgentReply = { text: String(reply || ""), at: Date.now() };
         activityState.running = false;
         activityState.status = agentStopRequested ? "stopped" : "done";
+        activityState.totalMs = Date.now() - runStartedAt;
         activityState.reply = reply;
         activityState.pendingPrompt = null;
         emitActivity();
         pushPill("typing", "Trisha", reply, { lingerMs: Math.min(10000, Math.max(3000, 2200 + reply.length * 40)) });
-        // Action-First Quiet Mode: don't chatter long paragraphs out loud — stay fast & silent!
-        if (!settings.quietMode) {
+        // FreeFall-style: only speak aloud when user turns ON Speak Replies (and not in Quiet mode)!
+        if (!settings.quietMode && settings.speakReplies) {
           speakViaEngine(reply);
         }
         updateBadge();
