@@ -323,13 +323,73 @@ function agentStopNow() {
   agentAnswerConfirm(false);
 }
 
+// Nanobrowser-style Site Firewall (allow | ask | block)
+function getSiteRule(urlStr, siteRules) {
+  if (!urlStr || !Array.isArray(siteRules) || !siteRules.length) return "default";
+  let host = "";
+  try {
+    host = new URL(urlStr).hostname.toLowerCase();
+  } catch {
+    host = String(urlStr).toLowerCase();
+  }
+  for (const r of siteRules) {
+    const dom = String((r && r.domain) || "").toLowerCase().trim().replace(/^https?:\/\//, "").split("/")[0];
+    if (!dom) continue;
+    if (host === dom || host.endsWith("." + dom)) {
+      return r.action || "default"; // "allow" | "ask" | "block"
+    }
+  }
+  return "default";
+}
+
+function buildEffectiveSystemPrompt(userMemory) {
+  const mem = String(userMemory || "").trim();
+  if (!mem) return SYSTEM_PROMPT;
+  return `${SYSTEM_PROMPT}\n\nUser Personal Memory (always remember & follow in every chat):\n${mem.slice(0, 1200)}`;
+}
+
+// Compact older DOM snapshot messages in long tasks (Nanobrowser token-saver)
+function compactHistory(list, keepRecent = 6) {
+  if (!Array.isArray(list) || list.length <= keepRecent + 2) return list;
+  const head = list.slice(0, 1);
+  const middle = list.slice(1, list.length - keepRecent).map((m) => {
+    if (typeof m.content === "string" && m.content.includes("Updated browser state:")) {
+      return { ...m, content: "(previous browser snapshot compacted to save tokens)" };
+    }
+    if (Array.isArray(m.parts)) {
+      return {
+        ...m,
+        parts: m.parts.map((p) =>
+          p.text && p.text.includes("Updated browser state:")
+            ? { text: "(previous browser snapshot compacted to save tokens)" }
+            : p
+        )
+      };
+    }
+    return m;
+  });
+  return [...head, ...middle, ...list.slice(list.length - keepRecent)];
+}
+
 async function agentExecTool(name, args, hooks) {
   const activeTab = await agentActiveTab();
   const tabId = activeTab ? activeTab.id : null;
+  const activeRule = activeTab ? getSiteRule(activeTab.url, hooks.siteRules) : "default";
+
+  // Strictly block interactions on Firewall-blocked domains
+  if (activeRule === "block" && ["click", "click_at", "type_text", "select_option", "press_key", "read_page", "extract_table", "hover"].includes(name)) {
+    return { error: `Blocked by your Site Firewall (${activeTab.url}). Ask user to change rule in Settings → Firewall.` };
+  }
 
   switch (name) {
     case "navigate": {
       const url = toUrl(args.target);
+      const destRule = getSiteRule(url, hooks.siteRules);
+      if (destRule === "block") return { error: `Navigation blocked by Site Firewall: ${url}` };
+      if (destRule === "ask") {
+        const ok = await hooks.askConfirm(tabId, `Open "${url}"? (Site Firewall: Ask)`);
+        if (!ok) return { result: "User blocked navigation to this site." };
+      }
       if (tabId == null || agentIsProtectedTab(activeTab) || !/^https?:\/\//i.test(activeTab.url || "")) {
         const c = await chrome.tabs.create({ url, active: true });
         await agentAddTabToGroup(c.id, hooks.useAgentTabGroup);
@@ -345,7 +405,9 @@ async function agentExecTool(name, args, hooks) {
       const box = await agentGetElementBox(tabId, args.id);
       if (!box) return { error: `Element [${args.id}] not found.` };
       if (box.blocked) return { error: `Refused: ${box.reason}` };
-      if (args.irreversible && hooks.confirmRisky) {
+      // Nanobrowser Ask / Auto + Site Firewall rule check
+      const mustAsk = activeRule === "ask" || (activeRule !== "allow" && args.irreversible && hooks.safetyMode !== "auto");
+      if (mustAsk) {
         const ok = await hooks.askConfirm(tabId, `Click "${String(box.label).trim()}"?`);
         if (!ok) return { result: "User cancelled this action." };
       }
@@ -602,6 +664,16 @@ async function agentExecTool(name, args, hooks) {
       const ok = await hooks.askHandoff(tabId, msg);
       return { result: ok ? "User completed the step and clicked Continue. Resume the task now." : "User cancelled hand-off." };
     }
+    case "save_file": {
+      if (!chrome.downloads) return { error: "Downloads permission unavailable." };
+      const rawName = String(args.filename || "trisha-result.txt").replace(/[^\w.\-]/g, "_");
+      const content = String(args.content || "");
+      const ext = rawName.split(".").pop().toLowerCase();
+      const mime = ext === "csv" ? "text/csv" : ext === "md" ? "text/markdown" : ext === "json" ? "application/json" : "text/plain";
+      const dataUrl = `data:${mime};charset=utf-8,${encodeURIComponent(content)}`;
+      await chrome.downloads.download({ url: dataUrl, filename: rawName, saveAs: false });
+      return { result: `Saved "${rawName}" (${content.length} chars) to Downloads folder.` };
+    }
     case "switch_tab": {
       const { tabs } = await agentGetTabs();
       const t = tabs[Number(args.index)];
@@ -678,9 +750,16 @@ async function runOpenAICompatAgent(cmd, opts, hooks, sessionRecord) {
     ? `\nRecent commands (background only):\n${agentHistory.slice(-3).map((h) => `- ${h}`).join("\n")}\n`
     : "";
 
-  const messages = [
-    { role: "system", content: SYSTEM_PROMPT },
-    { role: "user", content: `${historyNote}User command: ${cmd}\n\nCurrent browser state:\n${initialState}` }
+  const firstUserContent = opts.attachedImage
+    ? [
+        { type: "text", text: `${historyNote}User command: ${cmd}\n\nCurrent browser state:\n${initialState}` },
+        { type: "image_url", image_url: { url: opts.attachedImage } }
+      ]
+    : `${historyNote}User command: ${cmd}\n\nCurrent browser state:\n${initialState}`;
+
+  let messages = [
+    { role: "system", content: buildEffectiveSystemPrompt(opts.userMemory) },
+    { role: "user", content: firstUserContent }
   ];
 
   const maxSteps = Math.max(3, Math.min(30, Number(opts.maxSteps) || 16));
@@ -691,6 +770,8 @@ async function runOpenAICompatAgent(cmd, opts, hooks, sessionRecord) {
       finalReply = "Stopped.";
       break;
     }
+
+    messages = compactHistory(messages, 6);
 
     const res = await fetch(`${baseUrl}/chat/completions`, {
       method: "POST",
@@ -750,6 +831,8 @@ async function runOpenAICompatAgent(cmd, opts, hooks, sessionRecord) {
       try {
         result = await agentExecTool(fnName, fnArgs, {
           confirmRisky: opts.confirmRisky !== false,
+          safetyMode: opts.safetyMode || "ask",
+          siteRules: opts.siteRules || [],
           useAgentTabGroup: opts.useAgentTabGroup !== false,
           askConfirm: hooks.askConfirm,
           askHandoff: hooks.askHandoff,
@@ -849,12 +932,14 @@ async function runTrishaBrowserAgent(commandText, opts, hooks) {
       ? `\nRecent commands (background only):\n${agentHistory.slice(-3).map((h) => `- ${h}`).join("\n")}\n`
       : "";
 
-    const contents = [
-      {
-        role: "user",
-        parts: [{ text: `${historyNote}User command: ${cmd}\n\nCurrent browser state:\n${initialState}` }]
-      }
-    ];
+    const initParts = [{ text: `${historyNote}User command: ${cmd}\n\nCurrent browser state:\n${initialState}` }];
+    if (opts.attachedImage && opts.attachedImage.includes(",")) {
+      const [meta, b64] = opts.attachedImage.split(",", 2);
+      const mime = (meta.match(/data:([^;]+)/) || [])[1] || "image/jpeg";
+      initParts.push({ inlineData: { mimeType: mime, data: b64 } });
+    }
+
+    let contents = [{ role: "user", parts: initParts }];
 
     const maxSteps = Math.max(3, Math.min(30, Number(opts.maxSteps) || 16));
     let finalReply = "";
@@ -865,13 +950,15 @@ async function runTrishaBrowserAgent(commandText, opts, hooks) {
         break;
       }
 
+      contents = compactHistory(contents, 6);
+
       const res = await fetch(
         `${AGENT_API_BASE}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(opts.apiKey)}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+            systemInstruction: { parts: [{ text: buildEffectiveSystemPrompt(opts.userMemory) }] },
             contents,
             tools: GEMINI_TOOLS,
             generationConfig: { temperature: 0.2 }
@@ -919,6 +1006,8 @@ async function runTrishaBrowserAgent(commandText, opts, hooks) {
         try {
           result = await agentExecTool(call.name, call.args || {}, {
             confirmRisky: opts.confirmRisky !== false,
+            safetyMode: opts.safetyMode || "ask",
+            siteRules: opts.siteRules || [],
             useAgentTabGroup: opts.useAgentTabGroup !== false,
             askConfirm: hooks.askConfirm,
             askHandoff: hooks.askHandoff,

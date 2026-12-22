@@ -10,7 +10,7 @@
     <header>
       <canvas id="previewOrb" width="120" height="120"></canvas>
       <div>
-        <h1>Trisha Voice &amp; Agent <span style="font-size:13px;color:#93c5fd;font-weight:600;">v2.4.0</span></h1>
+        <h1>Trisha Voice &amp; Agent <span style="font-size:13px;color:#93c5fd;font-weight:600;">v3.0.0</span></h1>
         <p class="subtitle">हमेशा ऑन रहने वाला वॉइस टाइपिंग एक्सटेंशन — सिर्फ़ टाइपिंग कर्सर वाले बॉक्स में ही टाइप करता है।</p>
       </div>
     </header>
@@ -139,6 +139,13 @@
         <label for="maxSteps">Max steps per voice command</label>
         <input id="maxSteps" type="number" min="3" max="30" step="1">
       </div>
+      <div class="form-row">
+        <label for="safetyMode">Default Permission Mode (Nanobrowser-style)</label>
+        <select id="safetyMode">
+          <option value="ask">Ask mode (default — confirms Send/Submit/Buy/Delete)</option>
+          <option value="auto">Auto mode (runs freely unless Site Firewall says Ask/Block)</option>
+        </select>
+      </div>
       <label class="check-row">
         <input type="checkbox" id="confirmRisky">
         <span>Ask Yes / No before risky clicks (Send, Submit, Buy, Pay, Delete)</span>
@@ -182,7 +189,34 @@
     </section>
 
     <section class="card">
-      <h2>5. Agent Session History &amp; Replay</h2>
+      <h2>5. Multi-Key Provider Vault (Nanobrowser-style)</h2>
+      <p class="desc">एक साथ कई प्रोवाइडर्स (Gemini, OpenAI, OpenRouter, DeepSeek, xAI Grok, Groq, Ollama) की अलग-अलग API keys सेव रखें — और साइड पैनल से किसी भी चैट में तुरंत बदलें।</p>
+      <div id="vaultContainer" style="display:flex;flex-direction:column;gap:8px;"></div>
+    </section>
+
+    <section class="card">
+      <h2>6. Personal Memory (Every Chat)</h2>
+      <p class="desc">Trisha हर कमांड में इन बातों को याद रखेगी (जैसे: “मेरा नाम विक्रम है”, “हमेशा छोटे हिंदी बुलेट में जवाब दो”)।</p>
+      <textarea id="userMemory" rows="3" style="width:100%;background:#1f2937;color:#fff;border:1px solid rgba(255,255,255,0.12);border-radius:9px;padding:9px;font-size:13px;" placeholder="e.g. Always reply concisely in Hindi/Hinglish."></textarea>
+    </section>
+
+    <section class="card">
+      <h2>7. Site Firewall (Allow / Ask / Block)</h2>
+      <p class="desc">किसी भी वेबसाइट के लिए नियम तय करें — <strong>Block</strong> साइट को एजेंट कभी नहीं छूता।</p>
+      <div class="mic-row">
+        <input id="fwDomain" type="text" placeholder="e.g. bank.com or mail.google.com" style="min-width:220px;">
+        <select id="fwAction" style="min-width:110px;">
+          <option value="ask">Ask</option>
+          <option value="allow">Allow</option>
+          <option value="block">Block</option>
+        </select>
+        <button id="fwAddBtn" class="btn secondary" type="button">+ Add Rule</button>
+      </div>
+      <div id="fwList" class="desc small">No site rules added yet.</div>
+    </section>
+
+    <section class="card">
+      <h2>8. Agent Session History &amp; Replay</h2>
       <div class="mic-row">
         <button id="refreshSessionsBtn" class="btn secondary" type="button">Refresh History</button>
         <button id="clearSessionsBtn" class="btn secondary" type="button">Clear History</button>

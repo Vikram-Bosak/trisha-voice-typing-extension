@@ -22,8 +22,93 @@ const fields = {
   requireWakeWord: document.getElementById("requireWakeWord"),
   geminiVoice: document.getElementById("geminiVoice"),
   voiceStyle: document.getElementById("voiceStyle"),
-  useAgentTabGroup: document.getElementById("useAgentTabGroup")
+  useAgentTabGroup: document.getElementById("useAgentTabGroup"),
+  safetyMode: document.getElementById("safetyMode"),
+  userMemory: document.getElementById("userMemory")
 };
+
+const vaultContainer = document.getElementById("vaultContainer");
+const fwDomain = document.getElementById("fwDomain");
+const fwAction = document.getElementById("fwAction");
+const fwAddBtn = document.getElementById("fwAddBtn");
+const fwList = document.getElementById("fwList");
+
+const VAULT_META = [
+  { id: "gemini", name: "Google Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta", model: "auto" },
+  { id: "openai", name: "OpenAI", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini" },
+  { id: "openrouter", name: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", model: "google/gemini-2.5-flash" },
+  { id: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat" },
+  { id: "xai", name: "xAI Grok", baseUrl: "https://api.x.ai/v1", model: "grok-2-latest" },
+  { id: "groq", name: "Groq", baseUrl: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile" },
+  { id: "ollama", name: "Ollama / Local", baseUrl: "http://localhost:11434/v1", model: "qwen2.5:7b" }
+];
+
+let vaultState = {};
+let siteRulesState = [];
+
+function renderVault() {
+  vaultContainer.innerHTML = "";
+  for (const m of VAULT_META) {
+    const cur = vaultState[m.id] || { apiKey: "", model: m.model, baseUrl: m.baseUrl };
+    const row = document.createElement("div");
+    row.style.cssText = "display:grid;grid-template-columns:120px 1fr 140px;gap:6px;align-items:center;padding:6px;border-radius:8px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);";
+    const lbl = document.createElement("span");
+    lbl.style.cssText = "font-size:12px;font-weight:600;color:#e0e7ff;";
+    lbl.textContent = m.name;
+    const keyInp = document.createElement("input");
+    keyInp.type = "password";
+    keyInp.placeholder = m.id === "ollama" ? "(optional key)" : `${m.name} API key`;
+    keyInp.value = cur.apiKey || "";
+    keyInp.style.cssText = "min-width:0;width:100%;padding:6px 8px;font-size:12px;";
+    keyInp.addEventListener("input", () => {
+      vaultState[m.id] = { ...(vaultState[m.id] || { baseUrl: m.baseUrl, model: m.model }), apiKey: keyInp.value.trim() };
+    });
+    const modInp = document.createElement("input");
+    modInp.type = "text";
+    modInp.placeholder = m.model;
+    modInp.value = cur.model || m.model;
+    modInp.style.cssText = "min-width:0;width:100%;padding:6px 8px;font-size:12px;";
+    modInp.addEventListener("input", () => {
+      vaultState[m.id] = { ...(vaultState[m.id] || { baseUrl: m.baseUrl, apiKey: "" }), model: modInp.value.trim() || m.model };
+    });
+    row.appendChild(lbl);
+    row.appendChild(keyInp);
+    row.appendChild(modInp);
+    vaultContainer.appendChild(row);
+  }
+}
+
+function renderSiteRules() {
+  if (!siteRulesState.length) {
+    fwList.textContent = "No site rules added yet.";
+    return;
+  }
+  fwList.innerHTML = "";
+  siteRulesState.forEach((r, idx) => {
+    const line = document.createElement("div");
+    line.style.cssText = "display:flex;justify-content:space-between;align-items:center;padding:5px 8px;margin-top:5px;border-radius:7px;background:rgba(255,255,255,0.04);";
+    line.innerHTML = `<span><strong>${r.domain}</strong> — <code>${r.action.toUpperCase()}</code></span>`;
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "btn secondary";
+    del.style.cssText = "padding:2px 8px;font-size:11px;";
+    del.textContent = "Remove";
+    del.addEventListener("click", () => {
+      siteRulesState.splice(idx, 1);
+      renderSiteRules();
+    });
+    line.appendChild(del);
+    fwList.appendChild(line);
+  });
+}
+
+fwAddBtn.addEventListener("click", () => {
+  const dom = fwDomain.value.trim().toLowerCase().replace(/^https?:\/\//, "").split("/")[0];
+  if (!dom) return;
+  siteRulesState = [...siteRulesState.filter((r) => r.domain !== dom), { domain: dom, action: fwAction.value }];
+  fwDomain.value = "";
+  renderSiteRules();
+});
 
 const testVoiceBtn = document.getElementById("testVoiceBtn");
 const voiceStatus = document.getElementById("voiceStatus");
@@ -162,6 +247,12 @@ async function load() {
   fields.geminiVoice.value = s.geminiVoice || "Kore";
   fields.voiceStyle.value = s.voiceStyle || "";
   fields.useAgentTabGroup.checked = s.useAgentTabGroup !== false;
+  fields.safetyMode.value = s.safetyMode || "ask";
+  fields.userMemory.value = s.userMemory || "";
+  vaultState = { ...(s.providerVault || {}) };
+  siteRulesState = Array.isArray(s.siteRules) ? [...s.siteRules] : [];
+  renderVault();
+  renderSiteRules();
   updateProviderVisibility();
   loadSessions();
 }
@@ -427,7 +518,11 @@ saveBtn.addEventListener("click", async () => {
     requireWakeWord: fields.requireWakeWord.checked,
     geminiVoice: fields.geminiVoice.value || "Kore",
     voiceStyle: fields.voiceStyle.value.trim(),
-    useAgentTabGroup: fields.useAgentTabGroup.checked
+    useAgentTabGroup: fields.useAgentTabGroup.checked,
+    safetyMode: fields.safetyMode.value,
+    userMemory: fields.userMemory.value.trim(),
+    providerVault: vaultState,
+    siteRules: siteRulesState
   };
   await chrome.runtime.sendMessage({ type: "trisha:updateSettings", patch });
   saveMsg.textContent =

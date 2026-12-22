@@ -1,11 +1,14 @@
-// Trisha Live Activity Sidebar (Chrome native Side Panel)
+// Trisha Live Activity Side Panel (Nanobrowser-style v3.0.0)
 const orbCanvas = document.getElementById("orb");
 const ctx = orbCanvas.getContext("2d");
 const statusLine = document.getElementById("statusLine");
+const exportBtn = document.getElementById("exportBtn");
 const stopBtn = document.getElementById("stopBtn");
 const settingsBtn = document.getElementById("settingsBtn");
 const modeTyping = document.getElementById("modeTyping");
 const modeAgent = document.getElementById("modeAgent");
+const providerSelect = document.getElementById("providerSelect");
+const safetyToggle = document.getElementById("safetyToggle");
 const tabLive = document.getElementById("tabLive");
 const tabHistory = document.getElementById("tabHistory");
 const liveView = document.getElementById("liveView");
@@ -25,6 +28,12 @@ const feedList = document.getElementById("feedList");
 const clearFeedBtn = document.getElementById("clearFeedBtn");
 const historyList = document.getElementById("historyList");
 const clearHistoryBtn = document.getElementById("clearHistoryBtn");
+const attachPreview = document.getElementById("attachPreview");
+const attachImg = document.getElementById("attachImg");
+const attachClear = document.getElementById("attachClear");
+const slashMenu = document.getElementById("slashMenu");
+const snapBtn = document.getElementById("snapBtn");
+const voiceBtn = document.getElementById("voiceBtn");
 const cmdForm = document.getElementById("cmdForm");
 const cmdInput = document.getElementById("cmdInput");
 
@@ -34,36 +43,30 @@ orbImg.onload = () => { orbLoaded = true; };
 orbImg.src = chrome.runtime.getURL("assets/orb.png");
 
 const TOOL_ICON = {
-  navigate: "🌐",
-  click: "🖱️",
-  click_at: "🎯",
-  hover: "👆",
-  type_text: "⌨️",
-  select_option: "▾",
-  press_key: "⎆",
-  scroll: "📜",
-  read_page: "📖",
-  look: "👁️",
-  new_tab: "➕",
-  open_tabs: "🗂️",
-  open_links: "🔗",
-  switch_tab: "⇄",
-  close_tabs: "✕",
-  group_tabs: "🟣",
-  compile_tabs: "📚",
-  extract_table: "📊",
-  search_history: "🕘",
-  search_bookmarks: "⭐",
-  copy_text: "📋",
-  ask_user_handoff: "🙋",
-  wait: "⏳",
-  go_back: "←",
-  go_forward: "→",
-  reload_page: "↻"
+  navigate: "🌐", click: "🖱️", click_at: "🎯", hover: "👆", type_text: "⌨️",
+  select_option: "▾", press_key: "⎆", scroll: "📜", read_page: "📖", look: "👁️",
+  new_tab: "➕", open_tabs: "🗂️", open_links: "🔗", switch_tab: "⇄", close_tabs: "✕",
+  group_tabs: "🟣", compile_tabs: "📚", extract_table: "📊", search_history: "🕘",
+  search_bookmarks: "⭐", copy_text: "📋", ask_user_handoff: "🙋", save_file: "💾",
+  wait: "⏳", go_back: "←", go_forward: "→", reload_page: "↻"
 };
 
+const SHORTCUTS = [
+  { trigger: "/morning", prompt: "Naye tab mein Gmail aur GitHub dono kholo" },
+  { trigger: "/summarize", prompt: "Is page ko padhkar main points Hindi mein batao" },
+  { trigger: "/compare", prompt: "Sabhi open web tabs ko compile karke comparison aur summary do" },
+  { trigger: "/table", prompt: "Is page ki table extract karke clipboard mein copy karo aur CSV save karo" },
+  { trigger: "/research", prompt: "Is topic par top 5 insights nikaalkar Markdown file Downloads mein save karo" }
+];
+
 let currentMode = "typing";
+let safetyMode = "ask";
+let language = "hi-IN";
 let isRunning = false;
+let isListening = false;
+let recognition = null;
+let attachedImage = null;
+let latestActivity = null;
 let phase = 0;
 let lastTs = 0;
 
@@ -76,7 +79,7 @@ function drawOrb(ts) {
   const S = 84, cx = 42, cy = 42, rad = 22;
   ctx.clearRect(0, 0, S, S);
   const pulse = 1 + 0.045 * Math.sin(phase);
-  const glow = isRunning ? "#2563EB" : currentMode === "agent" ? "#7C3AED" : "#4F46E5";
+  const glow = isListening ? "#DC2626" : isRunning ? "#2563EB" : currentMode === "agent" ? "#7C3AED" : "#4F46E5";
   const grad = ctx.createRadialGradient(cx, cy, rad * 0.45, cx, cy, rad * 1.62 * pulse);
   grad.addColorStop(0.5, glow + "C2");
   grad.addColorStop(1, glow + "00");
@@ -92,7 +95,7 @@ function drawOrb(ts) {
   for (let i = 0; i < bars; i++) {
     const a = (Math.PI * 2 * i) / bars;
     const wobble = 0.5 + 0.5 * Math.sin(i * 1.9 + phase * 3.8);
-    const amp = isRunning ? 0.52 * wobble : 0.18 * wobble;
+    const amp = isListening ? 0.65 * wobble : isRunning ? 0.52 * wobble : 0.18 * wobble;
     const ln = 2.6 + 6 * amp;
     const r0 = rad * pulse + 3.2;
     ctx.beginPath();
@@ -120,15 +123,21 @@ function summarizeArgs(tool, args) {
   if (tool === "type_text") return `[${args.id}] "${String(args.text || "").slice(0, 60)}"`;
   if (tool === "switch_tab") return `Tab #${args.index}`;
   if (tool === "scroll") return String(args.direction || "");
-  if (tool === "press_key") return String(args.key || "");
-  if (tool === "open_tabs") return (args.targets || []).join(", ");
+  if (tool === "save_file") return String(args.filename || "");
   if (tool === "search_history" || tool === "search_bookmarks") return `"${args.query || ""}"`;
   if (tool === "ask_user_handoff") return String(args.message || "");
   return JSON.stringify(args).slice(0, 80);
 }
 
+function renderSafetyBtn() {
+  const auto = safetyMode === "auto";
+  safetyToggle.classList.toggle("auto", auto);
+  safetyToggle.textContent = auto ? "⚡ Auto" : "🛡️ Ask";
+}
+
 function renderActivity(act) {
   if (!act) return;
+  latestActivity = act;
   isRunning = Boolean(act.running);
   stopBtn.classList.toggle("hidden", !isRunning);
 
@@ -148,15 +157,10 @@ function renderActivity(act) {
     taskStepMeta.textContent = `Step ${step} / ${max}`;
     progressBar.style.width = `${status === "done" ? 100 : Math.min(96, Math.round((step / max) * 100))}%`;
     providerMeta.textContent = act.provider ? `Brain: ${act.provider}${act.model ? ` / ${act.model}` : ""}` : "";
-    statusLine.textContent =
-      status === "running" ? `Working (Step ${step})…`
-      : status === "waiting" ? "Waiting for your OK…"
-      : status === "done" ? "Task complete ✓"
-      : status === "stopped" ? "Stopped"
-      : "Error";
+    statusLine.textContent = status === "running" ? `Working (Step ${step})…` : status === "waiting" ? "Waiting for you…" : status === "done" ? "Done ✓" : status;
   } else {
     taskCard.classList.add("hidden");
-    statusLine.textContent = currentMode === "agent" ? 'Say "Hey Trisha…"' : "Typing mode active";
+    statusLine.textContent = isListening ? "Listening…" : currentMode === "agent" ? 'Ready — बोलिए या / लिखें' : "Typing mode active";
   }
 
   if (act.pendingPrompt && act.pendingPrompt.text) {
@@ -169,15 +173,14 @@ function renderActivity(act) {
 
   const steps = Array.isArray(act.steps) ? act.steps : [];
   if (!steps.length && !act.reply) {
-    feedList.innerHTML = `<div class="empty"><strong>Switch 2 (Trisha)</strong> ऑन करें और बोलें <em>"Hey Trisha…"</em> — हर क्लिक, टाइप, टैब स्विच और रिज़ल्ट यहाँ लाइव दिखेगा।</div>`;
+    feedList.innerHTML = `<div class="empty">बोलिए <strong>🎙️</strong> या नीचे <code>/</code> लिखकर शॉर्टकट चुनें — हर क्लिक, टाइप, टैब स्विच और रिज़ल्ट यहाँ लाइव दिखेगा।</div>`;
     return;
   }
 
   feedList.innerHTML = "";
   for (const s of steps) {
     const item = document.createElement("div");
-    const cls = s.state === "error" ? "error" : s.state === "done" ? "done" : "";
-    item.className = `step-item ${cls}`;
+    item.className = `step-item ${s.state === "error" ? "error" : s.state === "done" ? "done" : ""}`;
     const icon = TOOL_ICON[s.tool] || "⚡";
     const head = document.createElement("div");
     head.className = "step-head";
@@ -199,7 +202,7 @@ function renderActivity(act) {
     r.className = "step-item reply";
     const h = document.createElement("div");
     h.className = "step-head";
-    h.innerHTML = `<span>🤖 Trisha Reply</span>`;
+    h.textContent = "🤖 Trisha Reply";
     const d = document.createElement("div");
     d.className = "step-detail";
     d.textContent = act.reply;
@@ -230,7 +233,7 @@ async function renderHistory() {
     btn.className = "btn-replay";
     btn.textContent = "↻ Replay";
     btn.addEventListener("click", () => {
-      chrome.runtime.sendMessage({ type: "trisha:runAgentCommand", text: s.command }).catch(() => {});
+      chrome.runtime.sendMessage({ type: "trisha:runAgentCommand", text: s.command, provider: providerSelect.value });
       switchTab("live");
     });
     top.appendChild(title);
@@ -263,6 +266,123 @@ function switchTab(which) {
   if (!live) renderHistory();
 }
 
+function renderSlashMenu(val) {
+  if (!val.startsWith("/")) {
+    slashMenu.classList.add("hidden");
+    return;
+  }
+  const q = val.toLowerCase();
+  const matches = SHORTCUTS.filter((s) => s.trigger.startsWith(q));
+  if (!matches.length) {
+    slashMenu.classList.add("hidden");
+    return;
+  }
+  slashMenu.innerHTML = "";
+  for (const sc of matches) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "slash-opt";
+    btn.innerHTML = `<strong>${sc.trigger}</strong><span>${sc.prompt}</span>`;
+    btn.addEventListener("click", () => {
+      cmdInput.value = sc.prompt;
+      slashMenu.classList.add("hidden");
+      cmdInput.focus();
+    });
+    slashMenu.appendChild(btn);
+  }
+  slashMenu.classList.remove("hidden");
+}
+
+function stopVoice() {
+  isListening = false;
+  voiceBtn.classList.remove("listening");
+  if (recognition) {
+    const r = recognition;
+    recognition = null;
+    try { r.onend = null; r.abort(); } catch {}
+  }
+}
+
+function startVoice() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    statusLine.textContent = "SpeechRecognition unsupported";
+    return;
+  }
+  if (isListening) {
+    stopVoice();
+    return;
+  }
+  recognition = new SR();
+  recognition.lang = language === "auto" ? (navigator.language || "hi-IN") : language;
+  recognition.interimResults = true;
+  recognition.continuous = false;
+  recognition.onstart = () => {
+    isListening = true;
+    voiceBtn.classList.add("listening");
+    statusLine.textContent = "Listening — boliye…";
+  };
+  recognition.onresult = (ev) => {
+    let interim = "";
+    let finalText = "";
+    for (let i = ev.resultIndex; i < ev.results.length; i++) {
+      const r = ev.results[i];
+      if (r.isFinal) finalText += r[0].transcript;
+      else interim += r[0].transcript;
+    }
+    if (interim.trim()) cmdInput.value = interim.trim();
+    if (finalText.trim()) {
+      cmdInput.value = finalText.trim();
+      stopVoice();
+      submitCommand(finalText.trim());
+    }
+  };
+  recognition.onerror = () => stopVoice();
+  recognition.onend = () => stopVoice();
+  try { recognition.start(); } catch { stopVoice(); }
+}
+
+async function submitCommand(text) {
+  const clean = String(text || "").trim();
+  if (!clean) return;
+  slashMenu.classList.add("hidden");
+  cmdInput.value = "";
+  const img = attachedImage;
+  attachedImage = null;
+  attachPreview.classList.add("hidden");
+  switchTab("live");
+  await chrome.runtime.sendMessage({
+    type: "trisha:runAgentCommand",
+    text: clean,
+    provider: providerSelect.value,
+    attachedImage: img
+  });
+}
+
+// Export current session as Markdown (Nanobrowser feature!)
+exportBtn.addEventListener("click", () => {
+  if (!latestActivity || !latestActivity.command) return;
+  const lines = [
+    `# Trisha Session Report`,
+    `- **Command:** ${latestActivity.command}`,
+    `- **Provider:** ${latestActivity.provider || "gemini"} / ${latestActivity.model || "auto"}`,
+    `- **Status:** ${latestActivity.status || "done"}`,
+    ``,
+    `## Steps`,
+    ...(latestActivity.steps || []).map((s) => `${s.step}. **${s.tool}** \`${JSON.stringify(s.args || {})}\` → ${s.outcome}`),
+    ``,
+    `## Reply`,
+    latestActivity.reply || ""
+  ];
+  const blob = new Blob([lines.join("\n")], { type: "text/markdown" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `trisha-session-${Date.now()}.md`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
 modeTyping.addEventListener("click", async () => {
   await chrome.runtime.sendMessage({ type: "trisha:switchMode", appMode: "typing" });
   updateModeUi("typing");
@@ -270,6 +390,14 @@ modeTyping.addEventListener("click", async () => {
 modeAgent.addEventListener("click", async () => {
   await chrome.runtime.sendMessage({ type: "trisha:switchMode", appMode: "agent" });
   updateModeUi("agent");
+});
+providerSelect.addEventListener("change", () => {
+  chrome.runtime.sendMessage({ type: "trisha:updateSettings", patch: { llmProvider: providerSelect.value } });
+});
+safetyToggle.addEventListener("click", () => {
+  safetyMode = safetyMode === "ask" ? "auto" : "ask";
+  renderSafetyBtn();
+  chrome.runtime.sendMessage({ type: "trisha:updateSettings", patch: { safetyMode } });
 });
 tabLive.addEventListener("click", () => switchTab("live"));
 tabHistory.addEventListener("click", () => switchTab("history"));
@@ -288,27 +416,44 @@ confirmNo.addEventListener("click", () => {
   confirmCard.classList.add("hidden");
   chrome.runtime.sendMessage({ type: "trisha:confirmReply", allow: false });
 });
-cmdForm.addEventListener("submit", async (e) => {
+snapBtn.addEventListener("click", async () => {
+  const res = await chrome.runtime.sendMessage({ type: "trisha:captureTab" });
+  if (res && res.ok && res.dataUrl) {
+    attachedImage = res.dataUrl;
+    attachImg.src = res.dataUrl;
+    attachPreview.classList.remove("hidden");
+  }
+});
+attachClear.addEventListener("click", () => {
+  attachedImage = null;
+  attachPreview.classList.add("hidden");
+});
+voiceBtn.addEventListener("click", startVoice);
+cmdInput.addEventListener("input", () => renderSlashMenu(cmdInput.value));
+cmdForm.addEventListener("submit", (e) => {
   e.preventDefault();
-  const text = cmdInput.value.trim();
-  if (!text) return;
-  cmdInput.value = "";
-  switchTab("live");
-  await chrome.runtime.sendMessage({ type: "trisha:runAgentCommand", text });
+  submitCommand(cmdInput.value);
 });
 
 chrome.runtime.onMessage.addListener((msg) => {
   if (!msg || !msg.type) return;
-  if (msg.type === "activity:update" && msg.activity) {
-    renderActivity(msg.activity);
-  }
-  if (msg.type === "trisha:settings" && msg.settings && msg.settings.appMode) {
-    updateModeUi(msg.settings.appMode);
+  if (msg.type === "activity:update" && msg.activity) renderActivity(msg.activity);
+  if (msg.type === "trisha:settings" && msg.settings) {
+    if (msg.settings.appMode) updateModeUi(msg.settings.appMode);
+    if (msg.settings.llmProvider) providerSelect.value = msg.settings.llmProvider;
+    if (msg.settings.safetyMode) { safetyMode = msg.settings.safetyMode; renderSafetyBtn(); }
+    if (msg.settings.language) language = msg.settings.language;
   }
 });
 
 chrome.runtime.sendMessage({ type: "trisha:getState" }).then((res) => {
-  if (res && res.settings) updateModeUi(res.settings.appMode);
+  if (res && res.settings) {
+    updateModeUi(res.settings.appMode);
+    providerSelect.value = res.settings.llmProvider || "gemini";
+    safetyMode = res.settings.safetyMode || "ask";
+    language = res.settings.language || "hi-IN";
+    renderSafetyBtn();
+  }
   if (res && res.activity) renderActivity(res.activity);
 }).catch(() => {});
 

@@ -284,6 +284,18 @@ const GEMINI_TOOLS = [
         }
       },
       {
+        name: "save_file",
+        description: "Save results such as a CSV table or Markdown report directly to the user's Downloads folder (Nanobrowser feature).",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            filename: { type: "STRING", description: "File name ending in .md, .csv, .txt, or .json" },
+            content: { type: "STRING", description: "Full text content to save" }
+          },
+          required: ["filename", "content"]
+        }
+      },
+      {
         name: "wait",
         description: "Wait briefly (1 to 5 seconds) for a page or dynamic content to finish loading.",
         parameters: {
@@ -469,6 +481,18 @@ const LLM_PROVIDER_PRESETS = {
     defaultModel: "google/gemini-2.5-flash",
     needsKey: true
   },
+  deepseek: {
+    label: "DeepSeek",
+    baseUrl: "https://api.deepseek.com/v1",
+    defaultModel: "deepseek-chat",
+    needsKey: true
+  },
+  xai: {
+    label: "xAI Grok",
+    baseUrl: "https://api.x.ai/v1",
+    defaultModel: "grok-2-latest",
+    needsKey: true
+  },
   groq: {
     label: "Groq (Fast Open-Source)",
     baseUrl: "https://api.groq.com/openai/v1",
@@ -476,9 +500,17 @@ const LLM_PROVIDER_PRESETS = {
     needsKey: true
   },
   ollama: {
-    label: "Ollama / LM Studio / Custom OpenAI URL",
+    label: "Ollama / LM Studio / Custom URL",
     baseUrl: "http://localhost:11434/v1",
     defaultModel: "qwen2.5:7b",
     needsKey: false
   }
 };
+
+const DEFAULT_SHORTCUTS = [
+  { trigger: "/morning", prompt: "Naye tab mein Gmail aur GitHub dono kholo" },
+  { trigger: "/summarize", prompt: "Is page ko padhkar main points Hindi mein batao" },
+  { trigger: "/compare", prompt: "Sabhi open web tabs ko compile karke comparison aur summary do" },
+  { trigger: "/table", prompt: "Is page ki table extract karke clipboard mein copy karo aur CSV save karo" },
+  { trigger: "/research", prompt: "Is topic par top 5 insights nikaalkar Markdown file Downloads mein save karo" }
+];

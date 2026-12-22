@@ -2,7 +2,7 @@
 <html lang="hi">
 <head>
   <meta charset="UTF-8">
-  <title>Trisha Live Activity</title>
+  <title>Trisha — Nanobrowser Style Side Panel</title>
   <link rel="stylesheet" href="sidepanel.css">
 </head>
 <body>
@@ -11,19 +11,36 @@
       <div class="brand">
         <canvas id="orb" width="84" height="84"></canvas>
         <div>
-          <h1>Trisha Activity <span class="ver">v2.4.0</span></h1>
+          <h1>Trisha <span class="ver">v3.0.0</span></h1>
           <p id="statusLine" class="status">Ready</p>
         </div>
       </div>
       <div class="hdr-btns">
+        <button id="exportBtn" class="icon-btn" title="Export Session as Markdown (.md)" type="button">⬇</button>
         <button id="stopBtn" class="stop-btn hidden" title="Stop Agent" type="button">■</button>
-        <button id="settingsBtn" class="icon-btn" title="Settings" type="button">⚙</button>
+        <button id="settingsBtn" class="icon-btn" title="Settings & Multi-Key Vault" type="button">⚙</button>
       </div>
     </header>
 
     <div class="mode-switch">
       <button id="modeTyping" class="mode-btn" type="button">⌨️ Switch 1: Typing</button>
       <button id="modeAgent" class="mode-btn" type="button">🤖 Switch 2: Trisha</button>
+    </div>
+
+    <!-- Nanobrowser-style Quick Controls: Provider + Ask/Auto Mode -->
+    <div class="nano-bar">
+      <select id="providerSelect" class="nano-select" title="Choose AI Provider for this chat">
+        <option value="gemini">Google Gemini</option>
+        <option value="openai">OpenAI</option>
+        <option value="openrouter">OpenRouter</option>
+        <option value="deepseek">DeepSeek</option>
+        <option value="xai">xAI Grok</option>
+        <option value="groq">Groq</option>
+        <option value="ollama">Ollama / Local</option>
+      </select>
+      <button id="safetyToggle" class="safety-btn ask" type="button" title="Ask mode confirms risky actions; Auto mode goes ahead">
+        🛡️ Ask
+      </button>
     </div>
 
     <div class="tabs">
@@ -62,7 +79,7 @@
       </div>
       <div id="feedList" class="feed-list">
         <div class="empty">
-          <strong>Switch 2 (Trisha)</strong> ऑन करें और बोलें <em>"Hey Trisha…"</em> — हर क्लिक, टाइप, टैब स्विच और रिज़ल्ट यहाँ लाइव दिखेगा।
+          बोलिए <strong>🎙️</strong> या नीचे <code>/</code> लिखकर शॉर्टकट चुनें — हर क्लिक, टाइप, टैब स्विच और रिज़ल्ट यहाँ लाइव दिखेगा।
         </div>
       </div>
     </section>
@@ -78,9 +95,21 @@
       </div>
     </section>
 
-    <!-- Command Composer -->
+    <!-- Attached Screenshot Preview -->
+    <div id="attachPreview" class="attach-preview hidden">
+      <img id="attachImg" alt="Attached screenshot">
+      <span id="attachLabel">Tab screenshot attached</span>
+      <button id="attachClear" type="button">✕</button>
+    </div>
+
+    <!-- Slash Shortcuts Menu -->
+    <div id="slashMenu" class="slash-menu hidden"></div>
+
+    <!-- Nanobrowser-style Voice + Screenshot + Slash Composer -->
     <form id="cmdForm" class="composer">
-      <input id="cmdInput" type="text" placeholder='कमांड लिखें… (जैसे: YouTube kholo)' autocomplete="off">
+      <button id="snapBtn" class="tool-btn" title="Attach current tab screenshot" type="button">📸</button>
+      <button id="voiceBtn" class="tool-btn" title="Speak command (real-time mic)" type="button">🎙️</button>
+      <input id="cmdInput" type="text" placeholder="Type / for shortcuts or speak…" autocomplete="off">
       <button type="submit" class="btn-send">Run</button>
     </form>
   </div>

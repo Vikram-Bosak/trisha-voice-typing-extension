@@ -34,6 +34,25 @@ const DEFAULTS = {
   voiceStyle: "Speak warmly and naturally in Hindi or English matching the message",
   maxSteps: 16,
   useAgentTabGroup: true,
+  safetyMode: "ask",       // Nanobrowser: "ask" (confirm risky) | "auto" (run freely)
+  userMemory: "",          // Nanobrowser: personal instructions remembered in every task
+  siteRules: [],           // Nanobrowser: [{ domain, action: "allow" | "ask" | "block" }]
+  providerVault: {         // Nanobrowser: store multiple API keys & models simultaneously!
+    gemini: { apiKey: "", model: "auto", baseUrl: "https://generativelanguage.googleapis.com/v1beta" },
+    openai: { apiKey: "", model: "gpt-4o-mini", baseUrl: "https://api.openai.com/v1" },
+    openrouter: { apiKey: "", model: "google/gemini-2.5-flash", baseUrl: "https://openrouter.ai/api/v1" },
+    deepseek: { apiKey: "", model: "deepseek-chat", baseUrl: "https://api.deepseek.com/v1" },
+    xai: { apiKey: "", model: "grok-2-latest", baseUrl: "https://api.x.ai/v1" },
+    groq: { apiKey: "", model: "llama-3.3-70b-versatile", baseUrl: "https://api.groq.com/openai/v1" },
+    ollama: { apiKey: "", model: "qwen2.5:7b", baseUrl: "http://localhost:11434/v1" }
+  },
+  promptShortcuts: [
+    { trigger: "/morning", prompt: "Naye tab mein Gmail aur GitHub dono kholo" },
+    { trigger: "/summarize", prompt: "Is page ko padhkar main points Hindi mein batao" },
+    { trigger: "/compare", prompt: "Sabhi open web tabs ko compile karke comparison aur summary do" },
+    { trigger: "/table", prompt: "Is page ki table extract karke clipboard mein copy karo aur CSV save karo" },
+    { trigger: "/research", prompt: "Is topic par top 5 insights nikaalkar Markdown file Downloads mein save karo" }
+  ],
   savedWorkflows: [
     { name: "Morning Check", command: "Naye tab mein Gmail aur GitHub dono kholo" },
     { name: "Summarize Tabs", command: "Sabhi open web tabs ko compile karke main points Hindi mein batao" }
@@ -119,7 +138,9 @@ function sanitizeForContent(s) {
     requireWakeWord: Boolean(s.requireWakeWord),
     geminiVoice: s.geminiVoice || "Kore",
     voiceStyle: s.voiceStyle || "",
-    maxSteps: s.maxSteps || 16
+    maxSteps: s.maxSteps || 16,
+    safetyMode: s.safetyMode || "ask",
+    llmProvider: s.llmProvider || "gemini"
   };
 }
 
@@ -266,15 +287,24 @@ async function handleAgentVoiceInput(rawText) {
   await dispatchAgentCommand(command);
 }
 
-async function dispatchAgentCommand(command) {
-  const provider = (settings.llmProvider || "gemini").toLowerCase();
-  const apiKey = provider === "gemini"
-    ? (settings.geminiApiKey || "").trim()
-    : (settings.llmApiKey || "").trim();
-  const model = provider === "gemini"
-    ? (settings.geminiModel || "auto")
-    : (settings.llmModel || "").trim();
-  const baseUrl = (settings.llmBaseUrl || "").trim();
+async function dispatchAgentCommand(command, extraOpts = {}) {
+  const vault = settings.providerVault || {};
+  const provider = (extraOpts.provider || settings.llmProvider || "gemini").toLowerCase();
+  const entry = vault[provider] || {};
+
+  // Read from Multi-Key Vault first, with legacy single-key fallback
+  const apiKey = (
+    entry.apiKey ||
+    (provider === "gemini" ? settings.geminiApiKey : settings.llmApiKey) ||
+    ""
+  ).trim();
+  const model = (
+    extraOpts.model ||
+    entry.model ||
+    (provider === "gemini" ? settings.geminiModel : settings.llmModel) ||
+    (provider === "gemini" ? "auto" : "")
+  ).trim();
+  const baseUrl = (entry.baseUrl || settings.llmBaseUrl || "").trim();
 
   const pushPill = (mode, text, detail, extra = {}) => {
     chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([tab]) => {
@@ -285,7 +315,7 @@ async function dispatchAgentCommand(command) {
   };
 
   if (provider !== "ollama" && !apiKey) {
-    pushPill("warning", `Add ${provider} API key`, "Open Trisha Settings for Browser Agent");
+    pushPill("warning", `Add ${provider} API key`, "Open Trisha Settings → Multi-Key Vault");
     return;
   }
 
@@ -314,6 +344,10 @@ async function dispatchAgentCommand(command) {
       model,
       maxSteps: settings.maxSteps || 16,
       confirmRisky: settings.confirmRisky !== false,
+      safetyMode: settings.safetyMode || "ask",
+      siteRules: Array.isArray(settings.siteRules) ? settings.siteRules : [],
+      userMemory: settings.userMemory || "",
+      attachedImage: extraOpts.attachedImage || null,
       useAgentTabGroup: settings.useAgentTabGroup !== false
     },
     {
@@ -786,9 +820,29 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   if (msg.type === "trisha:runAgentCommand" && msg.text) {
-    dispatchAgentCommand(msg.text);
+    dispatchAgentCommand(msg.text, {
+      provider: msg.provider || "",
+      model: msg.model || "",
+      attachedImage: msg.attachedImage || null
+    });
     sendResponse({ ok: true });
     return false;
+  }
+
+  if (msg.type === "trisha:captureTab") {
+    agentActiveTab().then(async (tab) => {
+      if (!tab || tab.windowId == null) {
+        sendResponse({ ok: false, error: "No active tab" });
+        return;
+      }
+      try {
+        const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 65 });
+        sendResponse({ ok: true, dataUrl, title: tab.title || tab.url });
+      } catch (e) {
+        sendResponse({ ok: false, error: String((e && e.message) || e) });
+      }
+    });
+    return true;
   }
 
   if (msg.type === "trisha:confirmReply") {
