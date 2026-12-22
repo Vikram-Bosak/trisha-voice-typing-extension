@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8">
+  <title>Trisha Global Mic Engine</title>
+  <link rel="stylesheet" href="engine.css">
+</head>
+<body>
+  <div class="card">
+    <canvas id="orb" width="128" height="128"></canvas>
+    <h1>Trisha Global Mic Engine</h1>
+    <p id="status" class="status">Starting free microphone for ALL Chrome tabs…</p>
+    <p id="sub" class="sub">इस छोटे पिन किए हुए टैब को खुला रखें — अब Chrome के किसी भी टैब या वेबसाइट पर बिना API key और बिना बार-बार Allow पूछे वॉइस टाइपिंग चलेगी।</p>
+    <div class="actions">
+      <button id="startBtn" class="btn primary" type="button">Allow / Start Mic</button>
+      <button id="muteBtn" class="btn secondary" type="button">Mute Mic</button>
+    </div>
+    <p class="note"><strong>Privacy:</strong> यह टैब केवल तभी टाइप करता है जब किसी दूसरे टैब में कर्सर किसी टाइपिंग बॉक्स में ब्लिंक कर रहा हो।</p>
+  </div>
+  <script src="engine.js"></script>
+</body>
+</html>

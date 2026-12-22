@@ -3,6 +3,7 @@ const orbCtx = orbCanvas.getContext("2d");
 const enabledToggle = document.getElementById("enabledToggle");
 const muteBtn = document.getElementById("muteBtn");
 const muteLabel = document.getElementById("muteLabel");
+const globalMicBtn = document.getElementById("globalMicBtn");
 const statusText = document.getElementById("statusText");
 const engineSelect = document.getElementById("engineSelect");
 const langSelect = document.getElementById("langSelect");
@@ -23,6 +24,7 @@ let state = {
   hasGeminiKey: false
 };
 let focusActive = false;
+let globalMicReady = false;
 let lastError = "";
 let activeModels = { liveModel: "", restModel: "" };
 let tSec = 0;
@@ -117,6 +119,11 @@ function render() {
   engineSelect.value = state.engine || "webspeech";
   langSelect.value = state.language || "hi-IN";
   langRow.style.display = state.engine === "gemini" ? "none" : "flex";
+  globalMicBtn.classList.toggle("hidden", state.engine === "gemini");
+  globalMicBtn.classList.toggle("active", Boolean(globalMicReady));
+  globalMicBtn.textContent = globalMicReady
+    ? "✓ Free Mic Active on ALL Tabs"
+    : "🌐 Enable Free Mic on ALL Tabs";
 
   if (!state.enabled) {
     statusText.textContent = "Off";
@@ -147,6 +154,7 @@ async function refresh() {
   if (res && res.settings) {
     state = res.settings;
     focusActive = Boolean(res.focusActive);
+    globalMicReady = Boolean(res.globalMicReady);
     lastError = res.lastError || "";
     activeModels = res.activeModels || { liveModel: "", restModel: "" };
     render();
@@ -160,6 +168,10 @@ async function patch(data) {
 
 enabledToggle.addEventListener("change", () => patch({ enabled: enabledToggle.checked }));
 muteBtn.addEventListener("click", () => patch({ muted: !state.muted }));
+globalMicBtn.addEventListener("click", async () => {
+  await chrome.runtime.sendMessage({ type: "trisha:openGlobalMic" });
+  window.close();
+});
 engineSelect.addEventListener("change", () => patch({ engine: engineSelect.value }));
 langSelect.addEventListener("change", () => patch({ language: langSelect.value }));
 optionsBtn.addEventListener("click", () => chrome.runtime.openOptionsPage());

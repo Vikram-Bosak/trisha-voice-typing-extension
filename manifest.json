@@ -1,14 +1,16 @@
 {
   "manifest_version": 3,
   "name": "Trisha Voice Typing",
-  "version": "1.2.0",
-  "description": "Always-on real-time voice typing with Trisha's blinking orb animation. Listens continuously and types only when a typing cursor is active.",
+  "version": "1.3.0",
+  "description": "Always-on real-time voice typing across EVERY Chrome tab with Trisha's blinking orb & 28-bar equalizer. Free zero-API mode + Gemini mode.",
   "permissions": [
     "storage",
     "offscreen",
-    "tabs"
+    "tabs",
+    "scripting"
   ],
   "host_permissions": [
+    "<all_urls>",
     "https://generativelanguage.googleapis.com/*"
   ],
   "background": {
@@ -34,7 +36,9 @@
       "matches": ["<all_urls>"],
       "js": ["vocab.js", "content.js"],
       "run_at": "document_idle",
-      "all_frames": true
+      "all_frames": true,
+      "match_about_blank": true,
+      "match_origin_as_fallback": true
     }
   ],
   "web_accessible_resources": [

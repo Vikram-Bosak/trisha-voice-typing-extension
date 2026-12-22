@@ -26,6 +26,7 @@
     engine: "webspeech",
     language: "hi-IN",
     hasGeminiKey: false,
+    globalMicReady: false,
     showText: true,
     autoSpace: true,
     voicePunctuation: true,
@@ -72,7 +73,8 @@
   }
 
   function getEditableTarget() {
-    if (!document.hasFocus() || document.visibilityState !== "visible") return null;
+    if (document.visibilityState !== "visible") return null;
+    if (IS_TOP && !document.hasFocus()) return null;
     const el = deepActiveElement();
     if (!el) return null;
 
@@ -92,9 +94,17 @@
       return el;
     }
     if (el.isContentEditable && !isSensitiveField(el)) {
-      // Walk up to the editable root (important for WhatsApp Web / Lexical / Gmail nested spans)
       const root = el.closest && el.closest('[contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"], [role="textbox"][contenteditable]');
       return root && root.isContentEditable ? root : el;
+    }
+    const role = el.getAttribute && el.getAttribute("role");
+    if (
+      role === "textbox" &&
+      el.getAttribute("aria-disabled") !== "true" &&
+      el.getAttribute("aria-readonly") !== "true" &&
+      !isSensitiveField(el)
+    ) {
+      return el;
     }
     if (document.designMode === "on" && document.body) {
       return document.body;
@@ -944,6 +954,10 @@
           } else {
             updatePill("listening", "Listening…", "");
           }
+        } else if (settings.globalMicReady) {
+          // Global Free Mic tab handles ALL sites & tabs without duplicate recognition!
+          stopWebSpeech();
+          updatePill("listening", "Listening…", "");
         } else {
           startWebSpeech();
         }
@@ -997,6 +1011,9 @@
         } else {
           updatePill("listening", "Listening…", "");
         }
+      } else if (settings.globalMicReady) {
+        stopWebSpeech();
+        updatePill("listening", "Listening…", "");
       } else {
         startWebSpeech();
       }

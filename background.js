@@ -1,11 +1,12 @@
 // Trisha Voice Typing - Background Service Worker (Manifest V3)
-// Manages persistent settings, toolbar badge, keyboard shortcuts, focus routing,
-// and the offscreen microphone document for Gemini Live mode.
+// - Persists settings & badge state
+// - Auto-injects content scripts into ALL already-open http/https tabs on install/reload
+// - Routes BOTH Global Free Mic (engine.html) AND Gemini mode (offscreen.js) ONLY to the focused typing cursor
 
 const DEFAULTS = {
   enabled: true,
   muted: false,
-  engine: "webspeech", // "webspeech" (free, no key) | "gemini" (always-on single mic stream)
+  engine: "webspeech", // "webspeech" (free, no key) | "gemini" (API key, single mic)
   language: "hi-IN",   // "hi-IN" | "en-IN" | "en-US" | "auto"
   geminiApiKey: "",
   geminiModel: "auto",
@@ -20,26 +21,21 @@ const DEFAULTS = {
 };
 
 const OFFSCREEN_URL = "offscreen.html";
+const ENGINE_URL = chrome.runtime.getURL("engine.html");
+
 let settings = { ...DEFAULTS };
 let focusedTarget = null; // { tabId, frameId }
 let lastError = "";
 let activeModels = { liveModel: "", restModel: "" };
 let creatingOffscreen = null;
 let offscreenMicReady = false;
+let globalMicTabId = null;
+let globalMicReady = false;
 
 async function loadSettings() {
   const stored = await chrome.storage.local.get(Object.keys(DEFAULTS));
   settings = { ...DEFAULTS, ...stored };
   updateBadge();
-  return settings;
-}
-
-async function saveSettings(patch) {
-  settings = { ...settings, ...patch };
-  await chrome.storage.local.set(patch);
-  updateBadge();
-  await syncOffscreen();
-  broadcastToAllTabs({ type: "trisha:settings", settings: sanitizeForContent(settings) });
   return settings;
 }
 
@@ -50,6 +46,7 @@ function sanitizeForContent(s) {
     engine: s.engine,
     language: s.language,
     hasGeminiKey: Boolean(s.geminiApiKey && s.geminiApiKey.trim()),
+    globalMicReady: Boolean(globalMicReady && s.engine === "webspeech"),
     showText: s.showText,
     autoSpace: s.autoSpace,
     voicePunctuation: s.voicePunctuation,
@@ -59,6 +56,16 @@ function sanitizeForContent(s) {
     ambientLevel: s.ambientLevel,
     customVocab: s.customVocab
   };
+}
+
+async function saveSettings(patch) {
+  settings = { ...settings, ...patch };
+  await chrome.storage.local.set(patch);
+  updateBadge();
+  await syncOffscreen();
+  syncGlobalMic();
+  broadcastToAllTabs({ type: "trisha:settings", settings: sanitizeForContent(settings) });
+  return settings;
 }
 
 function updateBadge() {
@@ -71,12 +78,33 @@ function updateBadge() {
   } else if (focusedTarget) {
     chrome.action.setBadgeText({ text: "●" });
     chrome.action.setBadgeBackgroundColor({ color: "#DC2626" });
+  } else if (globalMicReady && settings.engine === "webspeech") {
+    chrome.action.setBadgeText({ text: "ALL" });
+    chrome.action.setBadgeBackgroundColor({ color: "#10B981" });
   } else {
     chrome.action.setBadgeText({ text: "ON" });
-    chrome.action.setBadgeBackgroundColor({ color: "#4F46E5" });
+    chrome.action.setBadgeBackgroundColor({ color: "#2563EB" });
   }
 }
 
+// Auto-inject into ALL already-open web tabs so users never have to manually refresh every tab!
+async function injectIntoExistingTabs() {
+  try {
+    const tabs = await chrome.tabs.query({ url: ["http://*/*", "https://*/*"] });
+    for (const tab of tabs) {
+      if (tab.id == null) continue;
+      if (tab.url && /^https:\/\/chrome\.google\.com\/webstore|^https:\/\/chromewebstore\.google\.com/i.test(tab.url)) {
+        continue;
+      }
+      chrome.scripting.executeScript({
+        target: { tabId: tab.id, allFrames: true },
+        files: ["vocab.js", "content.js"]
+      }).catch(() => {});
+    }
+  } catch {}
+}
+
+// ---------- Offscreen (Gemini Mode) ----------
 async function hasOffscreen() {
   if (chrome.runtime.getContexts) {
     const contexts = await chrome.runtime.getContexts({
@@ -109,9 +137,7 @@ async function ensureOffscreen() {
 async function closeOffscreen() {
   offscreenMicReady = false;
   if (await hasOffscreen()) {
-    try {
-      await chrome.offscreen.closeDocument();
-    } catch {}
+    try { await chrome.offscreen.closeDocument(); } catch {}
   }
 }
 
@@ -125,6 +151,13 @@ async function syncOffscreen() {
   if (!wantGemini) {
     await closeOffscreen();
     return;
+  }
+
+  // Close Global Free Mic tab if switching to Gemini so mics don't conflict
+  if (globalMicTabId != null) {
+    try { await chrome.tabs.remove(globalMicTabId); } catch {}
+    globalMicTabId = null;
+    globalMicReady = false;
   }
 
   try {
@@ -146,6 +179,57 @@ async function syncOffscreen() {
   }
 }
 
+// ---------- Global Free Mic Engine (engine.html pinned tab) ----------
+function globalConfigPayload() {
+  return {
+    enabled: settings.enabled && settings.engine === "webspeech",
+    muted: settings.muted,
+    language: settings.language,
+    engine: settings.engine,
+    focusActive: Boolean(focusedTarget)
+  };
+}
+
+function syncGlobalMic() {
+  if (globalMicTabId == null) return;
+  chrome.tabs.sendMessage(globalMicTabId, {
+    type: "global:config",
+    config: globalConfigPayload()
+  }).catch(() => {});
+}
+
+async function openOrFocusGlobalMicTab() {
+  // Always ensure Free Web Speech engine is selected
+  if (settings.engine !== "webspeech") {
+    settings.engine = "webspeech";
+    await chrome.storage.local.set({ engine: "webspeech" });
+    await closeOffscreen();
+  }
+  if (!settings.enabled) {
+    settings.enabled = true;
+    await chrome.storage.local.set({ enabled: true });
+  }
+  if (settings.muted) {
+    settings.muted = false;
+    await chrome.storage.local.set({ muted: false });
+  }
+
+  // Check if engine tab already exists
+  const existing = await chrome.tabs.query({ url: ENGINE_URL });
+  if (existing && existing.length > 0) {
+    globalMicTabId = existing[0].id;
+    await chrome.tabs.update(globalMicTabId, { active: true, pinned: true });
+    syncGlobalMic();
+    return globalMicTabId;
+  }
+
+  const tab = await chrome.tabs.create({ url: ENGINE_URL, pinned: true, active: true });
+  globalMicTabId = tab.id;
+  updateBadge();
+  return globalMicTabId;
+}
+
+// ---------- Messaging helpers ----------
 function sendToTarget(target, msg) {
   if (!target || typeof target.tabId !== "number") return;
   const opts = typeof target.frameId === "number" ? { frameId: target.frameId } : undefined;
@@ -158,11 +242,18 @@ function sendToTopFrame(tabId, msg) {
 }
 
 async function broadcastToAllTabs(msg) {
-  const tabs = await chrome.tabs.query({});
+  const tabs = await chrome.tabs.query({ url: ["http://*/*", "https://*/*"] });
   for (const tab of tabs) {
     if (tab.id != null) {
       chrome.tabs.sendMessage(tab.id, msg).catch(() => {});
     }
+  }
+}
+
+function notifyFocusToEngines(active) {
+  chrome.runtime.sendMessage({ type: "offscreen:focus", active }).catch(() => {});
+  if (globalMicTabId != null) {
+    chrome.tabs.sendMessage(globalMicTabId, { type: "global:focus", active }).catch(() => {});
   }
 }
 
@@ -171,22 +262,55 @@ function clearFocusIfMatches(tabId, frameId) {
   if (focusedTarget.tabId === tabId && (frameId == null || focusedTarget.frameId === frameId)) {
     focusedTarget = null;
     updateBadge();
-    chrome.runtime.sendMessage({ type: "offscreen:focus", active: false }).catch(() => {});
+    notifyFocusToEngines(false);
   }
 }
 
-// Keep focus accurate when switching tabs or windows
+function deliverFinalText(text) {
+  if (!focusedTarget || !settings.enabled || settings.muted || !text) return;
+  const target = focusedTarget;
+  sendToTarget(target, { type: "trisha:insertText", text });
+  sendToTopFrame(target.tabId, {
+    type: "trisha:pillState",
+    mode: "typing",
+    text: "Working…",
+    detail: settings.showText ? `You: ${text}` : ""
+  });
+  setTimeout(() => {
+    if (focusedTarget && focusedTarget.tabId === target.tabId && !settings.muted && settings.enabled) {
+      sendToTopFrame(target.tabId, {
+        type: "trisha:pillState",
+        mode: "listening",
+        text: "Listening…",
+        detail: ""
+      });
+    }
+  }, 850);
+}
+
+// Track tab / window switches accurately
 chrome.tabs.onActivated.addListener(({ tabId }) => {
   if (focusedTarget && focusedTarget.tabId !== tabId) {
     const prevTab = focusedTarget.tabId;
     focusedTarget = null;
     updateBadge();
-    sendToTopFrame(prevTab, { type: "trisha:pillState", mode: "idle", text: "", detail: "" });
-    chrome.runtime.sendMessage({ type: "offscreen:focus", active: false }).catch(() => {});
+    sendToTopFrame(prevTab, {
+      type: "trisha:pillState",
+      mode: settings.muted ? "muted" : "idle",
+      text: settings.muted ? "Muted" : "Ready…",
+      detail: ""
+    });
+    notifyFocusToEngines(false);
   }
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
+  if (tabId === globalMicTabId) {
+    globalMicTabId = null;
+    globalMicReady = false;
+    updateBadge();
+    broadcastToAllTabs({ type: "trisha:settings", settings: sanitizeForContent(settings) });
+  }
   clearFocusIfMatches(tabId, null);
 });
 
@@ -194,7 +318,7 @@ chrome.windows.onFocusChanged.addListener((windowId) => {
   if (windowId === chrome.windows.WINDOW_ID_NONE && focusedTarget) {
     focusedTarget = null;
     updateBadge();
-    chrome.runtime.sendMessage({ type: "offscreen:focus", active: false }).catch(() => {});
+    notifyFocusToEngines(false);
   }
 });
 
@@ -220,6 +344,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         focusActive: Boolean(focusedTarget),
         focusedTabId: focusedTarget ? focusedTarget.tabId : null,
         offscreenMicReady,
+        globalMicReady: Boolean(globalMicReady && s.engine === "webspeech"),
         activeModels,
         lastError
       });
@@ -232,6 +357,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       lastError = "";
       sendResponse({ ok: true, settings: s });
     });
+    return true;
+  }
+
+  if (msg.type === "trisha:openGlobalMic") {
+    openOrFocusGlobalMicTab().then((tabId) => sendResponse({ ok: true, tabId }));
     return true;
   }
 
@@ -250,15 +380,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
-  // Focus events from any frame (including iframes!)
-  if (msg.type === "focus:changed" && sender.tab) {
+  // Focus events from ANY frame (including about:blank & nested iframes!)
+  if (msg.type === "focus:changed" && sender.tab && sender.tab.id !== globalMicTabId) {
     const tabId = sender.tab.id;
     const frameId = sender.frameId ?? 0;
     if (msg.active) {
       focusedTarget = { tabId, frameId };
       lastError = "";
       updateBadge();
-      chrome.runtime.sendMessage({ type: "offscreen:focus", active: true }).catch(() => {});
+      notifyFocusToEngines(true);
       if (settings.engine === "gemini") {
         syncOffscreen();
       }
@@ -281,7 +411,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return false;
   }
 
-  // Iframe forwards its pill state updates to top frame
+  // Iframe forwards pill state updates to top frame
   if (msg.type === "iframe:pillState" && sender.tab) {
     sendToTopFrame(sender.tab.id, {
       type: "trisha:pillState",
@@ -293,7 +423,54 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return false;
   }
 
-  // Offscreen mounted handshake
+  // ---------- Global Free Mic Engine messages ----------
+  if (msg.type === "global:hello") {
+    if (sender.tab) globalMicTabId = sender.tab.id;
+    sendResponse({ config: globalConfigPayload() });
+    return false;
+  }
+
+  if (msg.type === "global:ready") {
+    if (sender.tab) globalMicTabId = sender.tab.id;
+    globalMicReady = Boolean(msg.ready);
+    if (msg.error) lastError = msg.error;
+    else if (globalMicReady) lastError = "";
+    updateBadge();
+    broadcastToAllTabs({ type: "trisha:settings", settings: sanitizeForContent(settings) });
+    return false;
+  }
+
+  if (msg.type === "global:level") {
+    if (focusedTarget) {
+      sendToTopFrame(focusedTarget.tabId, { type: "trisha:level", level: msg.level });
+    } else if (settings.ambientLevel && settings.enabled && !settings.muted) {
+      chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([tab]) => {
+        if (tab && tab.id != null && tab.id !== globalMicTabId) {
+          sendToTopFrame(tab.id, { type: "trisha:level", level: msg.level });
+        }
+      });
+    }
+    return false;
+  }
+
+  if (msg.type === "global:interim") {
+    if (focusedTarget && settings.showText && msg.text) {
+      sendToTopFrame(focusedTarget.tabId, {
+        type: "trisha:pillState",
+        mode: "listening",
+        text: "Listening…",
+        detail: `You: ${msg.text}`
+      });
+    }
+    return false;
+  }
+
+  if (msg.type === "global:final") {
+    deliverFinalText(msg.text);
+    return false;
+  }
+
+  // ---------- Offscreen Gemini messages ----------
   if (msg.type === "offscreen:hello") {
     sendResponse({
       config: {
@@ -306,22 +483,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         focusActive: Boolean(focusedTarget)
       }
     });
-    chrome.runtime.sendMessage({
-      type: "offscreen:config",
-      config: {
-        enabled: settings.enabled,
-        muted: settings.muted,
-        apiKey: (settings.geminiApiKey || "").trim(),
-        model: settings.geminiModel || "auto",
-        endSilenceMs: settings.endSilenceMs || 700,
-        ambientLevel: Boolean(settings.ambientLevel),
-        focusActive: Boolean(focusedTarget)
-      }
-    }).catch(() => {});
     return false;
   }
 
-  // Messages coming from offscreen.js (Gemini Live engine)
   if (msg.type === "live:ready") {
     offscreenMicReady = Boolean(msg.ready);
     if (msg.error) {
@@ -364,38 +528,19 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   if (msg.type === "live:interim") {
-    if (focusedTarget && settings.showText) {
+    if (focusedTarget && settings.showText && msg.text) {
       sendToTopFrame(focusedTarget.tabId, {
         type: "trisha:pillState",
         mode: "listening",
         text: "Listening…",
-        detail: msg.text ? `You: ${msg.text}` : ""
+        detail: `You: ${msg.text}`
       });
     }
     return false;
   }
 
   if (msg.type === "live:final") {
-    if (focusedTarget && settings.enabled && !settings.muted && msg.text) {
-      const target = focusedTarget;
-      sendToTarget(target, { type: "trisha:insertText", text: msg.text });
-      sendToTopFrame(target.tabId, {
-        type: "trisha:pillState",
-        mode: "typing",
-        text: "Working…",
-        detail: settings.showText ? `You: ${msg.text}` : ""
-      });
-      setTimeout(() => {
-        if (focusedTarget && focusedTarget.tabId === target.tabId && !settings.muted && settings.enabled) {
-          sendToTopFrame(target.tabId, {
-            type: "trisha:pillState",
-            mode: "listening",
-            text: "Listening…",
-            detail: ""
-          });
-        }
-      }, 900);
-    }
+    deliverFinalText(msg.text);
     return false;
   }
 
@@ -408,7 +553,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   if (msg.type === "live:error") {
-    lastError = msg.error || "Gemini Live error";
+    lastError = msg.error || "Gemini error";
     if (focusedTarget) {
       sendToTopFrame(focusedTarget.tabId, {
         type: "trisha:pillState",
@@ -424,9 +569,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 chrome.runtime.onInstalled.addListener(() => {
-  loadSettings().then(syncOffscreen);
+  loadSettings().then(() => {
+    syncOffscreen();
+    injectIntoExistingTabs();
+  });
 });
+
 chrome.runtime.onStartup.addListener(() => {
-  loadSettings().then(syncOffscreen);
+  loadSettings().then(() => {
+    syncOffscreen();
+    injectIntoExistingTabs();
+  });
 });
+
 loadSettings().then(syncOffscreen);
