@@ -34,13 +34,17 @@
     orbPosition: "top",
     orbCustomPos: null,
     ambientLevel: true,
-    customVocab: ""
+    customVocab: "",
+    autoCopy: true,
+    copyMode: "session"
   };
 
   let activeEditable = null;
   let lastFocusedState = false;
   let myFrameId = null;
   let suppressedUntilUserAction = false; // Prevents background Split View panes from stealing focus back via poll
+  let lastSpokenText = "";
+  let isInternalClipboardOp = false;
 
   // Web Speech API state
   let recognition = null;
@@ -273,6 +277,68 @@
   }
 
   // =========================================================================
+  // 2.5 Safe Clipboard Copy (preserves focus & cursor selection!)
+  // =========================================================================
+  async function copyTextToClipboard(text) {
+    const clean = String(text || "").trim();
+    if (!clean) return false;
+    lastSpokenText = clean;
+
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(clean);
+        return true;
+      }
+    } catch {}
+
+    // Fallback: hidden textarea without losing user's active typing box or cursor!
+    isInternalClipboardOp = true;
+    const prevActive = deepActiveElement();
+    let prevStart = null;
+    let prevEnd = null;
+    let prevRange = null;
+    try {
+      if (prevActive && (prevActive.tagName === "INPUT" || prevActive.tagName === "TEXTAREA")) {
+        prevStart = prevActive.selectionStart;
+        prevEnd = prevActive.selectionEnd;
+      } else {
+        const sel = window.getSelection();
+        if (sel && sel.rangeCount) prevRange = sel.getRangeAt(0).cloneRange();
+      }
+    } catch {}
+
+    let ok = false;
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = clean;
+      ta.setAttribute("readonly", "");
+      ta.style.cssText = "position:fixed;left:-9999px;top:-9999px;opacity:0;pointer-events:none;";
+      (document.body || document.documentElement).appendChild(ta);
+      ta.select();
+      ok = document.execCommand("copy");
+      ta.remove();
+    } catch {
+      ok = false;
+    }
+
+    try {
+      if (prevActive && document.contains(prevActive)) {
+        prevActive.focus({ preventScroll: true });
+        if (prevStart !== null && prevEnd !== null && prevActive.setSelectionRange) {
+          prevActive.setSelectionRange(prevStart, prevEnd);
+        } else if (prevRange) {
+          const sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(prevRange);
+        }
+      }
+    } catch {}
+
+    setTimeout(() => { isInternalClipboardOp = false; }, 120);
+    return ok;
+  }
+
+  // =========================================================================
   // 3. Trisha Floating StatusPill (Shadow DOM + Canvas Equalizer & Heartbeat)
   //    Exact math ported from trisha-voice-agent/vani/overlay.py
   // =========================================================================
@@ -286,6 +352,8 @@
     let ctx = null;
     let labelEl = null;
     let detailEl = null;
+    let copyBtn = null;
+    let copyFlashTimer = null;
     let muteBtn = null;
     let orbImg = null;
     let orbLoaded = false;
@@ -384,6 +452,35 @@
           padding-right: 4px;
           min-width: 72px;
         }
+        .copy-btn {
+          flex: 0 0 28px;
+          width: 28px;
+          height: 28px;
+          border-radius: 50%;
+          border: 1px solid rgba(255, 255, 255, 0.22);
+          padding: 0;
+          background: rgba(255, 255, 255, 0.1);
+          color: #e5e7eb;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          transition: transform 0.12s ease, background 0.15s ease, color 0.15s ease;
+        }
+        .copy-btn:hover {
+          background: rgba(255, 255, 255, 0.22);
+          transform: scale(1.07);
+        }
+        .copy-btn.copied {
+          background: rgba(16, 185, 129, 0.28);
+          border-color: rgba(16, 185, 129, 0.7);
+          color: #6ee7b7;
+        }
+        .copy-btn svg {
+          width: 13px;
+          height: 13px;
+          display: block;
+        }
         .mute-btn {
           flex: 0 0 30px;
           width: 30px;
@@ -448,6 +545,11 @@
       labelEl = document.createElement("span");
       labelEl.className = "label";
 
+      copyBtn = document.createElement("button");
+      copyBtn.className = "copy-btn";
+      copyBtn.title = "Copy spoken text to clipboard";
+      copyBtn.innerHTML = copyIconSvg(false);
+
       muteBtn = document.createElement("button");
       muteBtn.className = "mute-btn";
       muteBtn.title = "Mute / Unmute Mic (Alt+Shift+M)";
@@ -456,6 +558,27 @@
       // CRITICAL: Prevent focus theft on mouse down so cursor stays blinking in typing box!
       box.addEventListener("mousedown", (e) => {
         e.preventDefault();
+      });
+      copyBtn.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      copyBtn.addEventListener("click", async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        let textToCopy = lastSpokenText;
+        if (!textToCopy) {
+          try {
+            const st = await chrome.runtime.sendMessage({ type: "trisha:getState" });
+            if (st && st.lastCopiedText) textToCopy = st.lastCopiedText;
+          } catch {}
+        }
+        if (!textToCopy) return;
+        const ok = await copyTextToClipboard(textToCopy);
+        if (ok) {
+          chrome.runtime.sendMessage({ type: "trisha:recordClip", text: textToCopy, immediate: true }).catch(() => {});
+          flashCopied();
+        }
       });
       muteBtn.addEventListener("mousedown", (e) => {
         e.preventDefault();
@@ -469,7 +592,7 @@
 
       // Drag support
       box.addEventListener("pointerdown", (e) => {
-        if (e.target === muteBtn || muteBtn.contains(e.target)) return;
+        if (e.target === muteBtn || muteBtn.contains(e.target) || e.target === copyBtn || copyBtn.contains(e.target)) return;
         dragging = true;
         dragMoved = false;
         const rect = box.getBoundingClientRect();
@@ -522,6 +645,7 @@
 
       header.appendChild(orbWrap);
       header.appendChild(labelEl);
+      header.appendChild(copyBtn);
       header.appendChild(muteBtn);
       box.appendChild(header);
       box.appendChild(detailEl);
@@ -537,6 +661,32 @@
       applyPosition();
       updateDom();
       startAnim();
+    }
+
+    function copyIconSvg(done) {
+      if (done) {
+        return `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 8.5l3.2 3.2L13 4.8"/>
+        </svg>`;
+      }
+      return `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="5.5" y="5.5" width="7.5" height="8" rx="1.5"/>
+        <path d="M3.5 10.5H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v.5"/>
+      </svg>`;
+    }
+
+    function flashCopied() {
+      if (!copyBtn) return;
+      clearTimeout(copyFlashTimer);
+      copyBtn.classList.add("copied");
+      copyBtn.innerHTML = copyIconSvg(true);
+      const prevLabel = label;
+      labelEl.textContent = "Copied ✓";
+      copyFlashTimer = setTimeout(() => {
+        copyBtn.classList.remove("copied");
+        copyBtn.innerHTML = copyIconSvg(false);
+        labelEl.textContent = label || prevLabel || (mode === "listening" ? "Listening…" : mode === "muted" ? "Muted" : "Ready…");
+      }, 1400);
     }
 
     function stopIconSvg(isMuted) {
@@ -744,6 +894,10 @@
         build();
         applyPosition();
         updateDom();
+      },
+      flashCopied() {
+        build();
+        flashCopied();
       }
     };
   }
@@ -866,7 +1020,9 @@
         if (finalChunk.trim()) {
           const typed = insertTextAtCursor(finalChunk);
           if (typed) {
-            updatePill("typing", "Working…", settings.showText ? `You: ${finalChunk.trim()}` : "");
+            lastSpokenText = finalChunk.trim();
+            chrome.runtime.sendMessage({ type: "trisha:recordClip", text: lastSpokenText, immediate: false }).catch(() => {});
+            updatePill("typing", "Working…", settings.showText ? `You: ${lastSpokenText}` : "");
             setTimeout(() => {
               if (recActive && getEditableTarget() && !settings.muted && settings.enabled) {
                 updatePill("listening", "Listening…", "");
@@ -957,6 +1113,7 @@
   }
 
   function evaluateFocus(isUserEvent = false) {
+    if (isInternalClipboardOp) return;
     if (isUserEvent) {
       suppressedUntilUserAction = false;
     }
@@ -1092,7 +1249,15 @@
     }
 
     if (msg.type === "trisha:insertText" && msg.text) {
+      lastSpokenText = msg.text.trim();
       insertTextAtCursor(msg.text);
+    }
+
+    if (msg.type === "trisha:copyText" && IS_TOP && msg.text) {
+      lastSpokenText = msg.text.trim();
+      copyTextToClipboard(lastSpokenText).then((ok) => {
+        if (ok && pill) pill.flashCopied();
+      });
     }
 
     if (msg.type === "trisha:level" && IS_TOP && pill) {

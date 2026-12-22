@@ -8,6 +8,11 @@ const statusText = document.getElementById("statusText");
 const engineSelect = document.getElementById("engineSelect");
 const langSelect = document.getElementById("langSelect");
 const langRow = document.getElementById("langRow");
+const autoCopyToggle = document.getElementById("autoCopyToggle");
+const clipBox = document.getElementById("clipBox");
+const clipPreview = document.getElementById("clipPreview");
+const copyLastBtn = document.getElementById("copyLastBtn");
+const clearClipBtn = document.getElementById("clearClipBtn");
 const hintBox = document.getElementById("hintBox");
 const optionsBtn = document.getElementById("optionsBtn");
 
@@ -27,6 +32,7 @@ let focusActive = false;
 let globalMicReady = false;
 let lastError = "";
 let activeModels = { liveModel: "", restModel: "" };
+let lastCopiedText = "";
 let tSec = 0;
 let lastTs = 0;
 
@@ -124,6 +130,13 @@ function render() {
   globalMicBtn.textContent = globalMicReady
     ? "✓ Free Mic Active on ALL Tabs"
     : "🌐 Enable Free Mic on ALL Tabs";
+  autoCopyToggle.checked = state.autoCopy !== false;
+  if (lastCopiedText) {
+    clipPreview.textContent = lastCopiedText;
+    clipBox.classList.remove("hidden");
+  } else {
+    clipBox.classList.add("hidden");
+  }
 
   if (!state.enabled) {
     statusText.textContent = "Off";
@@ -157,6 +170,7 @@ async function refresh() {
     globalMicReady = Boolean(res.globalMicReady);
     lastError = res.lastError || "";
     activeModels = res.activeModels || { liveModel: "", restModel: "" };
+    lastCopiedText = res.lastCopiedText || "";
     render();
   }
 }
@@ -174,6 +188,24 @@ globalMicBtn.addEventListener("click", async () => {
 });
 engineSelect.addEventListener("change", () => patch({ engine: engineSelect.value }));
 langSelect.addEventListener("change", () => patch({ language: langSelect.value }));
+autoCopyToggle.addEventListener("change", () => patch({ autoCopy: autoCopyToggle.checked }));
+copyLastBtn.addEventListener("click", async () => {
+  if (!lastCopiedText) return;
+  try {
+    await navigator.clipboard.writeText(lastCopiedText);
+    copyLastBtn.textContent = "Copied ✓";
+    copyLastBtn.classList.add("ok");
+    setTimeout(() => {
+      copyLastBtn.textContent = "Copy";
+      copyLastBtn.classList.remove("ok");
+    }, 1500);
+  } catch {}
+});
+clearClipBtn.addEventListener("click", async () => {
+  await chrome.runtime.sendMessage({ type: "trisha:clearClipHistory" });
+  lastCopiedText = "";
+  render();
+});
 optionsBtn.addEventListener("click", () => chrome.runtime.openOptionsPage());
 
 refresh();

@@ -8,6 +8,8 @@ const fields = {
   showText: document.getElementById("showText"),
   autoSpace: document.getElementById("autoSpace"),
   voicePunctuation: document.getElementById("voicePunctuation"),
+  autoCopy: document.getElementById("autoCopy"),
+  copyMode: document.getElementById("copyMode"),
   ambientLevel: document.getElementById("ambientLevel"),
   customVocab: document.getElementById("customVocab")
 };
@@ -106,6 +108,8 @@ async function load() {
   fields.showText.checked = s.showText !== false;
   fields.autoSpace.checked = s.autoSpace !== false;
   fields.voicePunctuation.checked = s.voicePunctuation !== false;
+  fields.autoCopy.checked = s.autoCopy !== false;
+  fields.copyMode.value = s.copyMode || "session";
   fields.ambientLevel.checked = s.ambientLevel !== false;
   fields.customVocab.value = s.customVocab || "";
 }
@@ -219,6 +223,8 @@ saveBtn.addEventListener("click", async () => {
     showText: fields.showText.checked,
     autoSpace: fields.autoSpace.checked,
     voicePunctuation: fields.voicePunctuation.checked,
+    autoCopy: fields.autoCopy.checked,
+    copyMode: fields.copyMode.value,
     ambientLevel: fields.ambientLevel.checked,
     customVocab: fields.customVocab.value.trim()
   };

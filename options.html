@@ -86,6 +86,17 @@
         <span>Voice punctuation ("new line", "नई लाइन", "comma", "full stop", "पूर्ण विराम", "question mark")</span>
       </label>
       <label class="check-row">
+        <input type="checkbox" id="autoCopy">
+        <span>Auto-copy spoken text to clipboard (taaki aap kahin bhi Ctrl+V se paste kar sakein)</span>
+      </label>
+      <div class="form-row">
+        <label for="copyMode">Clipboard Copy Mode</label>
+        <select id="copyMode">
+          <option value="session">Full Dictation Burst (copy सारा टेक्स्ट बोलना रुकने पर)</option>
+          <option value="phrase">Every Phrase (हर वाक्य तुरंत कॉपी)</option>
+        </select>
+      </div>
+      <label class="check-row">
         <input type="checkbox" id="ambientLevel">
         <span>Animate equalizer bars continuously even before clicking a box (Gemini Live mode)</span>
       </label>

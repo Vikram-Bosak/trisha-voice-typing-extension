@@ -17,11 +17,14 @@ const DEFAULTS = {
   orbPosition: "top",  // "top" | "corner" | "custom"
   orbCustomPos: null,  // { x, y }
   ambientLevel: true,
-  customVocab: ""
+  customVocab: "",
+  autoCopy: true,
+  copyMode: "session" // "session" (copy full burst when you pause/stop) | "phrase" (copy each finalized chunk)
 };
 
 const OFFSCREEN_URL = "offscreen.html";
 const ENGINE_URL = chrome.runtime.getURL("engine.html");
+const MAX_CLIP_HISTORY = 10;
 
 let settings = { ...DEFAULTS };
 let focusedTarget = null; // { tabId, frameId }
@@ -31,10 +34,17 @@ let creatingOffscreen = null;
 let offscreenMicReady = false;
 let globalMicTabId = null;
 let globalMicReady = false;
+let lastCopiedText = "";
+let clipHistory = [];
+let sessionCopyBuffer = "";
+let sessionCopyTimer = null;
 
 async function loadSettings() {
-  const stored = await chrome.storage.local.get(Object.keys(DEFAULTS));
-  settings = { ...DEFAULTS, ...stored };
+  const stored = await chrome.storage.local.get([...Object.keys(DEFAULTS), "lastCopiedText", "clipHistory"]);
+  const { lastCopiedText: storedClip, clipHistory: storedHist, ...settingKeys } = stored;
+  settings = { ...DEFAULTS, ...settingKeys };
+  if (typeof storedClip === "string") lastCopiedText = storedClip;
+  if (Array.isArray(storedHist)) clipHistory = storedHist;
   updateBadge();
   return settings;
 }
@@ -54,8 +64,44 @@ function sanitizeForContent(s) {
     orbPosition: s.orbPosition,
     orbCustomPos: s.orbCustomPos,
     ambientLevel: s.ambientLevel,
-    customVocab: s.customVocab
+    customVocab: s.customVocab,
+    autoCopy: s.autoCopy !== false,
+    copyMode: s.copyMode || "session"
   };
+}
+
+async function saveClip(text) {
+  const clean = String(text || "").trim();
+  if (!clean) return;
+  lastCopiedText = clean;
+  clipHistory = [clean, ...clipHistory.filter((item) => item !== clean)].slice(0, MAX_CLIP_HISTORY);
+  await chrome.storage.local.set({ lastCopiedText, clipHistory });
+}
+
+function scheduleSessionCopy(tabId, chunk, immediate = false) {
+  const clean = String(chunk || "").trim();
+  if (clean) {
+    sessionCopyBuffer = sessionCopyBuffer ? `${sessionCopyBuffer} ${clean}` : clean;
+  }
+  clearTimeout(sessionCopyTimer);
+  if (!sessionCopyBuffer) return;
+
+  const commit = () => {
+    const full = sessionCopyBuffer.trim();
+    sessionCopyBuffer = "";
+    if (!full) return;
+    saveClip(full);
+    if (settings.autoCopy !== false && typeof tabId === "number") {
+      sendToTopFrame(tabId, { type: "trisha:copyText", text: full, auto: true });
+    }
+  };
+
+  if (immediate || settings.copyMode === "phrase") {
+    commit();
+  } else {
+    // Wait ~1.8s after the user stops speaking so multi-sentence dictation copies together once!
+    sessionCopyTimer = setTimeout(commit, 1800);
+  }
 }
 
 async function saveSettings(patch) {
@@ -260,6 +306,10 @@ function notifyFocusToEngines(active) {
 function clearFocusIfMatches(tabId, frameId) {
   if (!focusedTarget) return;
   if (focusedTarget.tabId === tabId && (frameId == null || focusedTarget.frameId === frameId)) {
+    // Flush any dictated session text straight to clipboard when user finishes & clicks out
+    if (sessionCopyBuffer) {
+      scheduleSessionCopy(focusedTarget.tabId, "", true);
+    }
     focusedTarget = null;
     updateBadge();
     notifyFocusToEngines(false);
@@ -285,6 +335,7 @@ function deliverFinalText(text) {
   if (!focusedTarget || !settings.enabled || settings.muted || !text) return;
   const target = focusedTarget;
   sendToTarget(target, { type: "trisha:insertText", text });
+  scheduleSessionCopy(target.tabId, text, false);
   sendToTopFrame(target.tabId, {
     type: "trisha:pillState",
     mode: "typing",
@@ -369,9 +420,31 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         offscreenMicReady,
         globalMicReady: Boolean(globalMicReady && s.engine === "webspeech"),
         activeModels,
-        lastError
+        lastError,
+        lastCopiedText,
+        clipHistory
       });
     });
+    return true;
+  }
+
+  if (msg.type === "trisha:recordClip" && msg.text) {
+    const tabId = sender.tab ? sender.tab.id : (focusedTarget ? focusedTarget.tabId : null);
+    if (msg.immediate) {
+      saveClip(msg.text).then(() => sendResponse({ ok: true, lastCopiedText }));
+      return true;
+    }
+    scheduleSessionCopy(tabId, msg.text, false);
+    sendResponse({ ok: true });
+    return false;
+  }
+
+  if (msg.type === "trisha:clearClipHistory") {
+    lastCopiedText = "";
+    clipHistory = [];
+    sessionCopyBuffer = "";
+    clearTimeout(sessionCopyTimer);
+    chrome.storage.local.set({ lastCopiedText: "", clipHistory: [] }).then(() => sendResponse({ ok: true }));
     return true;
   }
 
@@ -389,7 +462,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   if (msg.type === "trisha:toggleMute") {
-    saveSettings({ muted: !settings.muted }).then((s) => sendResponse({ ok: true, muted: s.muted }));
+    const nextMuted = !settings.muted;
+    if (nextMuted && sessionCopyBuffer) {
+      const targetTab = (sender.tab && sender.tab.id) || (focusedTarget && focusedTarget.tabId);
+      scheduleSessionCopy(targetTab, "", true);
+    }
+    saveSettings({ muted: nextMuted }).then((s) => sendResponse({ ok: true, muted: s.muted }));
     return true;
   }
 

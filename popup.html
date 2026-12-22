@@ -49,6 +49,22 @@
       </select>
     </div>
 
+    <label class="mini-check">
+      <input type="checkbox" id="autoCopyToggle">
+      <span>Auto-copy spoken text to clipboard</span>
+    </label>
+
+    <div id="clipBox" class="clip-box hidden">
+      <div class="clip-head">
+        <span>Last Spoken Text</span>
+        <div class="clip-actions">
+          <button id="copyLastBtn" class="btn-chip" type="button">Copy</button>
+          <button id="clearClipBtn" class="btn-chip subtle" type="button">Clear</button>
+        </div>
+      </div>
+      <div id="clipPreview" class="clip-preview"></div>
+    </div>
+
     <div id="hintBox" class="hint hidden"></div>
 
     <div class="footer">

@@ -1,13 +1,14 @@
 {
   "manifest_version": 3,
   "name": "Trisha Voice Typing",
-  "version": "1.4.0",
-  "description": "Always-on real-time voice typing across EVERY Chrome tab with Trisha's blinking orb & 28-bar equalizer. Free zero-API mode + Gemini mode.",
+  "version": "1.5.0",
+  "description": "Always-on real-time voice typing across EVERY Chrome tab with Trisha's blinking orb, 28-bar equalizer, and auto-clipboard copy.",
   "permissions": [
     "storage",
     "offscreen",
     "tabs",
-    "scripting"
+    "scripting",
+    "clipboardWrite"
   ],
   "host_permissions": [
     "<all_urls>",
