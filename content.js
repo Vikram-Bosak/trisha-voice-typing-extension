@@ -39,6 +39,8 @@
 
   let activeEditable = null;
   let lastFocusedState = false;
+  let myFrameId = null;
+  let suppressedUntilUserAction = false; // Prevents background Split View panes from stealing focus back via poll
 
   // Web Speech API state
   let recognition = null;
@@ -74,7 +76,7 @@
 
   function getEditableTarget() {
     if (document.visibilityState !== "visible") return null;
-    if (IS_TOP && !document.hasFocus()) return null;
+    if (!document.hasFocus()) return null;
     const el = deepActiveElement();
     if (!el) return null;
 
@@ -930,7 +932,38 @@
   // =========================================================================
   // 5. Focus Lifecycle Sync
   // =========================================================================
-  function evaluateFocus() {
+  function forceIdleNow() {
+    suppressedUntilUserAction = true;
+    lastFocusedState = false;
+    activeEditable = null;
+    clearTimeout(recRestartTimer);
+    recActive = false;
+    if (recognition) {
+      const r = recognition;
+      recognition = null;
+      try {
+        r.onend = null;
+        r.onresult = null;
+        r.onerror = null;
+        r.abort();
+      } catch {}
+    }
+    if (!settings.ambientLevel || settings.engine !== "webspeech" || !settings.enabled || settings.muted) {
+      stopLocalEqualizer();
+    }
+    if (IS_TOP && pill) {
+      pill.setState(settings.muted ? "muted" : "idle", settings.muted ? "Muted" : "Ready…", "");
+    }
+  }
+
+  function evaluateFocus(isUserEvent = false) {
+    if (isUserEvent) {
+      suppressedUntilUserAction = false;
+    }
+    // Never let an inactive Split View pane's 350ms poll steal focus back from the active pane!
+    if (suppressedUntilUserAction && !isUserEvent) {
+      return;
+    }
     const target = settings.enabled ? getEditableTarget() : null;
     const isFocused = Boolean(target);
     activeEditable = target;
@@ -1041,6 +1074,19 @@
   chrome.runtime.onMessage.addListener((msg) => {
     if (!msg || !msg.type) return;
 
+    if (msg.type === "trisha:forceIdle") {
+      forceIdleNow();
+    }
+
+    if (msg.type === "trisha:forceIdleFrame") {
+      if (myFrameId !== null && msg.activeFrameId !== myFrameId) {
+        suppressedUntilUserAction = true;
+        lastFocusedState = false;
+        activeEditable = null;
+        stopWebSpeech();
+      }
+    }
+
     if (msg.type === "trisha:settings" && msg.settings) {
       applySettings(msg.settings);
     }
@@ -1059,17 +1105,22 @@
     }
   });
 
-  // Event listeners for instant typing-box detection
-  document.addEventListener("focusin", () => setTimeout(evaluateFocus, 0), true);
-  document.addEventListener("focusout", () => setTimeout(evaluateFocus, 60), true);
-  document.addEventListener("mousedown", () => setTimeout(evaluateFocus, 30), true);
-  document.addEventListener("keyup", () => setTimeout(evaluateFocus, 0), true);
-  document.addEventListener("visibilitychange", () => setTimeout(evaluateFocus, 20));
-  window.addEventListener("focus", () => setTimeout(evaluateFocus, 20));
-  window.addEventListener("blur", () => setTimeout(evaluateFocus, 60));
+  // Event listeners for instant typing-box detection (user events allow reclaiming focus in Split View)
+  document.addEventListener("focusin", () => setTimeout(() => evaluateFocus(true), 0), true);
+  document.addEventListener("focusout", () => setTimeout(() => evaluateFocus(false), 60), true);
+  document.addEventListener("mousedown", () => setTimeout(() => evaluateFocus(true), 30), true);
+  document.addEventListener("pointerdown", () => setTimeout(() => evaluateFocus(true), 30), true);
+  document.addEventListener("keyup", () => setTimeout(() => evaluateFocus(true), 0), true);
+  document.addEventListener("visibilitychange", () => setTimeout(() => evaluateFocus(false), 20));
+  window.addEventListener("focus", () => setTimeout(() => evaluateFocus(true), 20));
+  window.addEventListener("blur", () => {
+    setTimeout(() => {
+      if (!document.hasFocus()) forceIdleNow();
+    }, 60);
+  });
 
-  // Lightweight safety poll for SPA editors that swap focus silently
-  setInterval(evaluateFocus, 350);
+  // Lightweight safety poll for SPA editors (never steals focus if suppressed by another Split View pane)
+  setInterval(() => evaluateFocus(false), 350);
 
   // Subtle ambient bounce when typing in Web Speech mode without analyser
   setInterval(() => {
@@ -1083,11 +1134,14 @@
     if (res && res.settings) {
       settings = { ...settings, ...res.settings };
     }
+    if (res && typeof res.frameId === "number") {
+      myFrameId = res.frameId;
+    }
     if (IS_TOP && pill) {
       pill.mount();
       pill.setState(settings.muted ? "muted" : "idle", settings.muted ? "Muted" : "Ready…", "");
     }
-    evaluateFocus();
+    evaluateFocus(false);
   }).catch(() => {
     if (IS_TOP && pill) pill.mount();
   });

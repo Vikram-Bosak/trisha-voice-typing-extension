@@ -266,6 +266,21 @@ function clearFocusIfMatches(tabId, frameId) {
   }
 }
 
+// Strict single-active-pane lock: force ALL OTHER tabs/frames (e.g. Chrome Split View panes)
+// to stop listening immediately and show "Ready…" when one pane takes cursor focus.
+async function forceIdleOtherTabs(activeTabId, activeFrameId) {
+  const tabs = await chrome.tabs.query({ url: ["http://*/*", "https://*/*"] });
+  for (const tab of tabs) {
+    if (tab.id == null || tab.id === globalMicTabId) continue;
+    if (tab.id !== activeTabId) {
+      chrome.tabs.sendMessage(tab.id, { type: "trisha:forceIdle" }).catch(() => {});
+    } else if (typeof activeFrameId === "number") {
+      // Tell sibling frames in the same tab (except the active frame) to release focus state
+      chrome.tabs.sendMessage(tab.id, { type: "trisha:forceIdleFrame", activeFrameId }).catch(() => {});
+    }
+  }
+}
+
 function deliverFinalText(text) {
   if (!focusedTarget || !settings.enabled || settings.muted || !text) return;
   const target = focusedTarget;
@@ -338,10 +353,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg.type === "trisha:getState") {
     loadSettings().then((s) => {
+      const callerTabId = sender.tab ? sender.tab.id : null;
+      const callerFrameId = sender.tab ? (sender.frameId ?? 0) : null;
+      const callerHasFocus =
+        Boolean(focusedTarget) &&
+        callerTabId === focusedTarget.tabId &&
+        callerFrameId === focusedTarget.frameId;
       sendResponse({
         settings: sanitizeForContent(s),
         fullSettings: sender.tab ? undefined : s,
         focusActive: Boolean(focusedTarget),
+        callerHasFocus,
+        frameId: callerFrameId,
         focusedTabId: focusedTarget ? focusedTarget.tabId : null,
         offscreenMicReady,
         globalMicReady: Boolean(globalMicReady && s.engine === "webspeech"),
@@ -380,14 +403,19 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
-  // Focus events from ANY frame (including about:blank & nested iframes!)
+  // Focus events from ANY frame (including about:blank & Chrome Split View panes!)
   if (msg.type === "focus:changed" && sender.tab && sender.tab.id !== globalMicTabId) {
     const tabId = sender.tab.id;
     const frameId = sender.frameId ?? 0;
     if (msg.active) {
+      const changedPane = !focusedTarget || focusedTarget.tabId !== tabId || focusedTarget.frameId !== frameId;
       focusedTarget = { tabId, frameId };
       lastError = "";
       updateBadge();
+      if (changedPane) {
+        // Immediately silence every other visible pane (critical for Chrome Split View!)
+        forceIdleOtherTabs(tabId, frameId);
+      }
       notifyFocusToEngines(true);
       if (settings.engine === "gemini") {
         syncOffscreen();
@@ -399,21 +427,36 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         detail: ""
       });
     } else {
-      clearFocusIfMatches(tabId, frameId);
-      sendToTopFrame(tabId, {
-        type: "trisha:pillState",
-        mode: settings.muted ? "muted" : "idle",
-        text: settings.muted ? "Muted" : "Ready…",
-        detail: ""
-      });
+      // Only let the current owner release focus; never let an inactive Split View pane clear the active one!
+      if (focusedTarget && focusedTarget.tabId === tabId && focusedTarget.frameId === frameId) {
+        clearFocusIfMatches(tabId, frameId);
+        sendToTopFrame(tabId, {
+          type: "trisha:pillState",
+          mode: settings.muted ? "muted" : "idle",
+          text: settings.muted ? "Muted" : "Ready…",
+          detail: ""
+        });
+      } else {
+        sendToTopFrame(tabId, {
+          type: "trisha:pillState",
+          mode: settings.muted ? "muted" : "idle",
+          text: settings.muted ? "Muted" : "Ready…",
+          detail: ""
+        });
+      }
     }
     sendResponse({ ok: true });
     return false;
   }
 
-  // Iframe forwards pill state updates to top frame
+  // Iframe forwards pill state updates to top frame ONLY if it owns active focus (or isn't blocked by another pane)
   if (msg.type === "iframe:pillState" && sender.tab) {
-    sendToTopFrame(sender.tab.id, {
+    const tabId = sender.tab.id;
+    const frameId = sender.frameId ?? 0;
+    if (focusedTarget && (focusedTarget.tabId !== tabId || focusedTarget.frameId !== frameId) && msg.mode === "listening") {
+      return false;
+    }
+    sendToTopFrame(tabId, {
       type: "trisha:pillState",
       mode: msg.mode,
       text: msg.text,
