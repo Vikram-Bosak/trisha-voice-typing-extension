@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Changelog — Trisha Voice Typing &amp; Browser Agent</title>
+  <meta name="description" content="Complete version-by-version changelog and release history for Trisha Voice Typing & Browser Agent Chrome extension (v1.0.0 to v3.0.0).">
+  <link rel="icon" type="image/png" href="./assets/icon48.png">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div class="bg-glow bg-glow-1"></div>
+  <div class="bg-glow bg-glow-2"></div>
+
+  <header class="nav wrap">
+    <a class="brand" href="./index.html">
+      <img src="./assets/icon48.png" alt="Trisha Orb" width="32" height="32">
+      <span>Trisha Voice Typing</span>
+    </a>
+    <nav class="nav-links">
+      <a class="nav-keep" href="./index.html">← Home</a>
+      <a href="./index.html#install">Install Guide</a>
+      <a class="active" href="./changelog.html">Changelog</a>
+      <a class="nav-github" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension" target="_blank" rel="noopener">GitHub ↗</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="cl-hero wrap">
+      <span class="pill-badge">Release History • Complete Record (v1.0.0 → v3.0.0)</span>
+      <h1>Trisha Extension <span class="grad-text">Changelog</span></h1>
+      <p class="lead">
+        हर वर्जन में कौन-सा नया फीचर जुड़ा, क्या अपडेट हुआ और कौन-सी समस्या ठीक की गई — सभी 13 रिलीज़ का पूरा इतिहास नीचे दर्ज है।
+      </p>
+
+      <div class="cta-row">
+        <a class="btn btn-primary" href="./downloads/trisha-voice-typing-extension-v3.0.0.zip" download="trisha-voice-typing-extension-v3.0.0.zip">
+          Download Latest v3.0.0 (.zip)
+        </a>
+        <a class="btn btn-ghost" href="./index.html">← वापस Home पेज पर</a>
+      </div>
+
+      <div class="cl-stats">
+        <div class="cl-stat">
+          <strong>13</strong>
+          <span>कुल रिलीज़ (Releases)</span>
+        </div>
+        <div class="cl-stat">
+          <strong>v3.0.0</strong>
+          <span>लेटेस्ट वर्जन (Latest)</span>
+        </div>
+        <div class="cl-stat">
+          <strong>7 LLMs</strong>
+          <span>Multi-Key Vault प्रोवाइडर</span>
+        </div>
+        <div class="cl-stat">
+          <strong>28 Tools</strong>
+          <span>ब्राउज़र कंट्रोल टूल्स</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap" style="padding-bottom: 56px;">
+      <div class="cl-controls">
+        <div class="cl-filters" role="group" aria-label="Filter releases">
+          <button class="mode-btn active" type="button" data-filter="all">All (13)</button>
+          <button class="mode-btn" type="button" data-filter="major">Major</button>
+          <button class="mode-btn" type="button" data-filter="feature">Feature</button>
+          <button class="mode-btn" type="button" data-filter="fix">Fix</button>
+        </div>
+        <input id="clSearch" class="cl-search" type="search" placeholder="वर्जन या फीचर खोजें (उदा: Gemini, firewall, copy)…" aria-label="Search changelog">
+        <span id="clCount" class="cl-count">13 में से 13 वर्जन दिख रहे हैं</span>
+      </div>
+
+      <div id="clTimeline" class="cl-timeline">
+        <!-- v3.0.0 -->
+        <article id="v3.0.0" class="cl-entry is-latest" data-type="major feature">
+          <div class="cl-head">
+            <div class="cl-title-row">
+              <span class="cl-ver">v3.0.0</span>
+              <span class="cl-badge cl-major">Major • Latest</span>
+              <span class="cl-date">2026-12-22</span>
+              <span class="cl-hash">676086f</span>
+            </div>
+          </div>
+          <h2>Nanobrowser Edition — Multi-Key Vault, Ask/Auto, Site Firewall &amp; /Shortcuts</h2>
+          <ul>
+            <li><strong>Nanobrowser-Style Side Panel:</strong> प्रोवाइडर/मॉडल क्विक-सेलेक्टर, <code>Ask</code> / <code>Auto</code> सेफ्टी टॉगल, <code>/</code> शॉर्टकट ऑटोकंप्लीट मेन्यू, 📸 टैब स्क्रीनशॉट अटैचमेंट (थंबनेल प्रीव्यू), 🎙️ रियल-टाइम वॉइस बटन और <code>⬇</code> Export Markdown।</li>
+            <li><strong>Multi-Key Provider Vault:</strong> सभी 7 LLM प्रोवाइडर्स (<code>Gemini</code>, <code>OpenAI</code>, <code>OpenRouter</code>, <code>DeepSeek</code>, <code>xAI</code>, <code>Groq</code>, <code>Ollama</code>) की अलग API Key और Model एक साथ सेव करके तुरंत स्विच करें।</li>
+            <li><strong>Safety Mode &amp; Site Firewall:</strong> डिफ़ॉल्ट <code>Ask</code> मोड या तेज़ <code>Auto</code> मोड; डोमेन के हिसाब से <code>Allow</code> / <code>Ask</code> / <code>Block</code> नियम जोड़ें और हटाएं।</li>
+            <li><strong>Personal Memory:</strong> अपनी स्थायी प्राथमिकताएँ सेव करें जिन्हें एजेंट हर कमांड में याद रखे।</li>
+            <li><strong><code>save_file</code> Tool &amp; Context Compaction:</strong> <code>CSV</code> / <code>MD</code> / <code>TXT</code> / <code>JSON</code> फाइलें सीधे Downloads फोल्डर में सेव करें (नई <code>downloads</code> परमिशन) और लंबे टास्क के लिए स्मार्ट हिस्ट्री कॉम्पैक्शन।</li>
+            <li><strong>5 बिल्ट-इन <code>/</code> Prompt Shortcuts:</strong> <code>/morning</code>, <code>/summarize</code>, <code>/compare</code>, <code>/table</code>, <code>/research</code>।</li>
+          </ul>
+          <div class="cl-entry-footer">
+            <a class="cl-btn cl-btn-dl" href="./downloads/trisha-voice-typing-extension-v3.0.0.zip" download="trisha-voice-typing-extension-v3.0.0.zip">⬇ Download v3.0.0 .zip</a>
+            <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/tag/v3.0.0" target="_blank" rel="noopener">Release Notes ↗</a>
+            <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/commit/676086f" target="_blank" rel="noopener">Commit 676086f ↗</a>
+          </div>
+        </article>
+
+        <!-- v2.4.0 -->
+        <article id="v2.4.0" class="cl-entry" data-type="feature fix">
+          <div class="cl-head">
+            <div class="cl-title-row">
+              <span class="cl-ver">v2.4.0</span>
+              <span class="cl-badge cl-feat">Feature</span>
+              <span class="cl-badge cl-fix">Fix</span>
+              <span class="cl-date">2026-12-22</span>
+              <span class="cl-hash">35b91a2</span>
+            </div>
+          </div>
+          <h2>Natural Gemini 24 kHz TTS Voice + Real-Time Browser Control Fix</h2>
+          <ul>
+            <li><strong>Natural Gemini Voice (TTS):</strong> <code>trisha-voice-agent</code> से 24 kHz PCM/WAV डिकोडर पोर्ट किया गया — 11 वॉइस विकल्प (<code>Kore</code>, <code>Zephyr</code>, <code>Leda</code>, <code>Aoede</code>, <code>Despina</code>, <code>Sulafat</code>, <code>Puck</code>, <code>Charon</code>, <code>Fenrir</code>, <code>Orus</code>, <code>Achird</code>), टोन/ऐक्सेंट, इको गार्ड और <em>Test Gemini Voice</em> बटन।</li>
+            <li><strong><code>engine.html</code> Tab Hijack Fix:</strong> अब एजेंट बैकग्राउंड माइक इंजन टैब को गलती से कंट्रोल टारगेट नहीं बनाता।</li>
+            <li><strong>Instant Command Mode:</strong> Switch 2 में <code>requireWakeWord: false</code> डिफ़ॉल्ट ताकि कमांड चुपचाप ड्रॉप न हो।</li>
+            <li><strong>Side Panel Gesture &amp; Gliding Cursor:</strong> <code>chrome.sidePanel.open()</code> को <code>await</code> से पहले कॉल किया गया और स्क्रीन पर स्मूद ग्लोइंग वर्चुअल माउस कर्सर ग्लाइड जोड़ा गया।</li>
+          </ul>
+          <div class="cl-entry-footer">
+            <a class="cl-btn cl-btn-dl" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/download/v2.4.0/trisha-voice-typing-extension-v2.4.0.zip">⬇ Download v2.4.0 .zip</a>
+            <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/tag/v2.4.0" target="_blank" rel="noopener">Release Notes ↗</a>
+            <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/commit/35b91a2" target="_blank" rel="noopener">Commit 35b91a2 ↗</a>
+          </div>
+        </article>
+
+        <!-- v2.3.0 -->
+        <article id="v2.3.0" class="cl-entry" data-type="feature">
+          <div class="cl-head">
+            <div class="cl-title-row">
+              <span class="cl-ver">v2.3.0</span>
+              <span class="cl-badge cl-feat">Feature</span>
+              <span class="cl-date">2026-12-22</span>
+              <span class="cl-hash">03dc9a8</span>
+            </div>
+          </div>
+          <h2>Chrome Native Live Activity Sidebar (Side Panel)</h2>
+          <ul>
+            <li>नया Chrome Side Panel (<code>sidepanel.html</code>, <code>Alt+Shift+L</code>) जहाँ एजेंट की हर स्टेप-बाय-स्टेप एक्टिविटी लाइव दिखती है।</li>
+            <li>प्रोग्रेस बार, कौन-सा टैब या बटन क्लिक हुआ इसकी रीयल-टाइम फीड।</li>
+            <li>पिछले टास्क दोबारा देखने व चलाने के लिए <code>History &amp; Replay</code> टैब।</li>
+          </ul>
+          <div class="cl-entry-footer">
+            <a class="cl-btn cl-btn-dl" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/download/v2.3.0/trisha-voice-typing-extension-v2.3.0.zip">⬇ Download v2.3.0 .zip</a>
+            <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/tag/v2.3.0" target="_blank" rel="noopener">Release Notes ↗</a>
+            <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/commit/03dc9a8" target="_blank" rel="noopener">Commit 03dc9a8 ↗</a>
+          </div>
+        </article>
+
+        <!-- v2.2.0 -->
+        <article id="v2.2.0" class="cl-entry" data-type="feature">
+          <div class="cl-head">
+            <div class="cl-title-row">
+              <span class="cl-ver">v2.2.0</span>
+              <span class="cl-badge cl-feat">Feature</span>
+              <span class="cl-date">2026-12-22</span>
+              <span class="cl-hash">1523332</span>
+            </div>
+          </div>
+          <h2>Multi-Provider LLM API + Versioned ZIP Filename</h2>
+          <ul>
+            <li>किसी भी OpenAI-compatible LLM API से ब्राउज़र कंट्रोल: <code>Gemini</code>, <code>OpenAI</code>, <code>OpenRouter</code>, <code>Groq</code>, और लोकल <code>Ollama</code>।</li>
+            <li>डाउनलोड कन्फ्यूजन खत्म करने के लिए ZIP फ़ाइल नाम और अंदर के फोल्डर में वर्जन नंबर (<code>trisha-voice-typing-extension-vX.Y.Z.zip</code>) जोड़ने की शुरुआत।</li>
+            <li>Popup, Settings और GitHub Pages पर वर्जन बैज।</li>
+          </ul>
+          <div class="cl-entry-footer">
+            <a class="cl-btn cl-btn-dl" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/download/v2.2.0/trisha-voice-typing-extension-v2.2.0.zip">⬇ Download v2.2.0 .zip</a>
+            <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/tag/v2.2.0" target="_blank" rel="noopener">Release Notes ↗</a>
+            <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/commit/1523332" target="_blank" rel="noopener">Commit 1523332 ↗</a>
+          </div>
+        </article>
+
+        <!-- v2.1.0 -->
+        <article id="v2.1.0" class="cl-entry" data-type="feature">
+          <div class="cl-head">
+            <div class="cl-title-row">
+              <span class="cl-ver">v2.1.0</span>
+              <span class="cl-badge cl-feat">Feature</span>
+              <span class="cl-date">2026-12-22</span>
+              <span class="cl-hash">627b3d8</span>
+            </div>
+          </div>
+          <h2>BrowserOS-Inspired Features (Tab Group, Hand-Off, Replay &amp; Workflows)</h2>
+          <ul>
+            <li><code>browseros-ai/BrowserOS</code> से प्रेरित अलग पर्पल <code>Trisha</code> टैब ग्रुप (<code>useAgentTabGroup</code>)।</li>
+            <li>विज़ुअल क्लिक/होवर रिपल, <code>ask_user_handoff</code>, <code>hover</code>, <code>open_links</code>, <code>compile_tabs</code> और <code>extract_table</code> टूल्स।</li>
+            <li><code>search_history</code>, <code>search_bookmarks</code>, सेशन हिस्ट्री/रीप्ले और 1-क्लिक वर्कफ़्लोज़।</li>
+          </ul>
+          <div class="cl-entry-footer">
+            <a class="cl-btn cl-btn-dl" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/download/v2.1.0/trisha-voice-typing-extension.zip">⬇ Download v2.1.0 .zip</a>
+            <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/tag/v2.1.0" target="_blank" rel="noopener">Release Notes ↗</a>
+            <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/commit/627b3d8" target="_blank" rel="noopener">Commit 627b3d8 ↗</a>
+          </div>
+        </article>
+
+        <!-- v2.0.0 -->
+        <article id="v2.0.0" class="cl-entry" data-type="major feature">
+          <div class="cl-head">
+            <div class="cl-title-row">
+              <span class="cl-ver">v2.0.0</span>
+              <span class="cl-badge cl-major">Major</span>
+              <span class="cl-date">2026-12-22</span>
+              <span class="cl-hash">050e026</span>
+            </div>
+          </div>
+          <h2>All-in-One 2-Switch Extension (Voice Typing + Hey Trisha Browser Control)</h2>
+          <ul>
+            <li>एक ही एक्सटेंशन में 2 स्विच: <strong>Switch 1: Typing</strong> (वॉइस टाइपिंग) और <strong>Switch 2: Trisha</strong> (ब्राउज़र कंट्रोल)।</li>
+            <li><code>wake.js</code>, <code>agent_tools.js</code>, <code>agent_runner.js</code> जोड़े गए (<code>vani/voice.py</code> के wake/sleep/stop/yes/no लॉजिक के साथ)।</li>
+            <li>मोड बदलने के लिए <code>Alt+Shift+S</code> शॉर्टकट, पिल पर <code>⌨</code>/<code>🤖</code> बटन और Yes/No कन्फ़र्मेशन बटन।</li>
+          </ul>
+          <div class="cl-entry-footer">
+            <a class="cl-btn cl-btn-dl" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/download/v2.0.0/trisha-voice-typing-extension.zip">⬇ Download v2.0.0 .zip</a>
+            <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/tag/v2.0.0" target="_blank" rel="noopener">Release Notes ↗</a>
+            <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/commit/050e026" target="_blank" rel="noopener">Commit 050e026 ↗</a>
+          </div>
+        </article>
+
+        <!-- v1.6.0 -->
+        <article id="v1.6.0" class="cl-entry" data-type="fix">
+          <div class="cl-head">
+            <div class="cl-title-row">
+              <span class="cl-ver">v1.6.0</span>
+              <span class="cl-badge cl-fix">Fix</span>
+              <span class="cl-date">2026-12-22</span>
+              <span class="cl-hash">f2c8a4f</span>
+            </div>
+          </div>
+          <h2>Fix Stray Red Mic Dots on Background Tabs</h2>
+          <ul>
+            <li>Blur, टैब स्विच, <code>visibilitychange</code> (hidden), <code>pagehide</code>, <code>beforeunload</code> और विंडो blur पर <code>stopLocalEqualizer()</code> से माइक ट्रैक्स तुरंत रिलीज़।</li>
+            <li>सभी बैकग्राउंड टैब्स पर एक साथ दिखने वाले लाल रिकॉर्डिंग डॉट्स की समस्या पूरी तरह खत्म।</li>
+            <li>टैब छिपे होने पर canvas <code>requestAnimationFrame</code> पॉज़ करके CPU/बैटरी बचत।</li>
+          </ul>
+          <div class="cl-entry-footer">
+            <a class="cl-btn cl-btn-dl" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/download/v1.6.0/trisha-voice-typing-extension.zip">⬇ Download v1.6.0 .zip</a>
+            <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/tag/v1.6.0" target="_blank" rel="noopener">Release Notes ↗</a>
+            <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/commit/f2c8a4f" target="_blank" rel="noopener">Commit f2c8a4f ↗</a>
+          </div>
+        </article>
+
+        <!-- v1.5.0 -->
+        <article id="v1.5.0" class="cl-entry" data-type="feature">
+          <div class="cl-head">
+            <div class="cl-title-row">
+              <span class="cl-ver">v1.5.0</span>
+              <span class="cl-badge cl-feat">Feature</span>
+              <span class="cl-date">2026-12-22</span>
+              <span class="cl-hash">50d9654</span>
+            </div>
+          </div>
+          <h2>Auto-Copy Spoken Text to Clipboard + Copy History</h2>
+          <ul>
+            <li>बोलकर रुके हुए पूरे टेक्स्ट को क्लिपबोर्ड में ऑटो-कॉपी करने का फीचर (<code>autoCopy: true</code>, <code>session</code> / <code>phrase</code> मोड)।</li>
+            <li>पिल और पॉपअप दोनों पर तुरंत <strong>Copy</strong> बटन और <code>clipHistory</code> (आख़िरी 10 एंट्रीज़)।</li>
+            <li><code>clipboardWrite</code> परमिशन जोड़ी गई।</li>
+          </ul>
+          <div class="cl-entry-footer">
+            <a class="cl-btn cl-btn-dl" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/download/v1.5.0/trisha-voice-typing-extension.zip">⬇ Download v1.5.0 .zip</a>
+            <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/tag/v1.5.0" target="_blank" rel="noopener">Release Notes ↗</a>
+            <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/commit/50d9654" target="_blank" rel="noopener">Commit 50d9654 ↗</a>
+          </div>
+        </article>
+
+        <!-- v1.4.0 -->
+        <article id="v1.4.0" class="cl-entry" data-type="fix">
+          <div class="cl-head">
+            <div class="cl-title-row">
+              <span class="cl-ver">v1.4.0</span>
+              <span class="cl-badge cl-fix">Fix</span>
+              <span class="cl-date">2026-12-22</span>
+              <span class="cl-hash">7cb0845</span>
+            </div>
+          </div>
+          <h2>Strict Single-Active-Pane Lock for Chrome Split View</h2>
+          <ul>
+            <li>Chrome Split View में दोनों पेन एक साथ <code>Listening…</code> न दिखाएं, इसके लिए सख्त सिंगल-एक्टिव-पेन लॉक।</li>
+            <li><code>forceIdleOtherTabs</code>, <code>trisha:forceIdle</code>, <code>trisha:forceIdleFrame</code> और <code>document.hasFocus()</code> चेक।</li>
+          </ul>
+          <div class="cl-entry-footer">
+            <a class="cl-btn cl-btn-dl" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/download/v1.4.0/trisha-voice-typing-extension.zip">⬇ Download v1.4.0 .zip</a>
+            <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/tag/v1.4.0" target="_blank" rel="noopener">Release Notes ↗</a>
+            <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/commit/7cb0845" target="_blank" rel="noopener">Commit 7cb0845 ↗</a>
+          </div>
+        </article>
+
+        <!-- v1.3.0 -->
+        <article id="v1.3.0" class="cl-entry" data-type="feature fix">
+          <div class="cl-head">
+            <div class="cl-title-row">
+              <span class="cl-ver">v1.3.0</span>
+              <span class="cl-badge cl-feat">Feature</span>
+              <span class="cl-badge cl-fix">Fix</span>
+              <span class="cl-date">2026-12-22</span>
+              <span class="cl-hash">1c2f5e0</span>
+            </div>
+          </div>
+          <h2>Global Free Mic Engine for ALL Tabs &amp; Iframes</h2>
+          <ul>
+            <li>नया <code>engine.html</code> / <code>engine.js</code> ग्लोबल फ्री माइक इंजन ताकि सभी वेबसाइट्स पर एक ही बार Allow करके बिना API के वॉइस टाइपिंग चले।</li>
+            <li>पहले से खुले <code>http</code> / <code>https</code> टैब्स में <code>chrome.scripting</code> से ऑटो-इंजेक्शन।</li>
+            <li><code>match_about_blank</code>, <code>match_origin_as_fallback</code> और <code>role="textbox"</code> का पूरा सपोर्ट।</li>
+          </ul>
+          <div class="cl-entry-footer">
+            <a class="cl-btn cl-btn-dl" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/download/v1.3.0/trisha-voice-typing-extension.zip">⬇ Download v1.3.0 .zip</a>
+            <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/tag/v1.3.0" target="_blank" rel="noopener">Release Notes ↗</a>
+            <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/commit/1c2f5e0" target="_blank" rel="noopener">Commit 1c2f5e0 ↗</a>
+          </div>
+        </article>
+
+        <!-- v1.2.0 -->
+        <article id="v1.2.0" class="cl-entry" data-type="fix">
+          <div class="cl-head">
+            <div class="cl-title-row">
+              <span class="cl-ver">v1.2.0</span>
+              <span class="cl-badge cl-fix">Fix</span>
+              <span class="cl-date">2026-12-22</span>
+              <span class="cl-hash">aa59542</span>
+            </div>
+          </div>
+          <h2>Fix Gemini Typing (REST WAV Fallback, AudioContext Resume &amp; Key Test)</h2>
+          <ul>
+            <li>Gemini Live WS उपलब्ध न होने पर <code>CloudEars</code> REST WAV फॉलबैक।</li>
+            <li><code>audioCtx.resume()</code> और छोटे वाक्यों के लिए VAD क्लिपिंग फिक्स।</li>
+            <li>API key पेस्ट करते ही इंजन ऑटो-स्विच और <em>Test Gemini API Key</em> बटन।</li>
+          </ul>
+          <div class="cl-entry-footer">
+            <a class="cl-btn cl-btn-dl" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/download/v1.2.0/trisha-voice-typing-extension.zip">⬇ Download v1.2.0 .zip</a>
+            <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/tag/v1.2.0" target="_blank" rel="noopener">Release Notes ↗</a>
+            <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/commit/aa59542" target="_blank" rel="noopener">Commit aa59542 ↗</a>
+          </div>
+        </article>
+
+        <!-- v1.1.0 -->
+        <article id="v1.1.0" class="cl-entry" data-type="feature">
+          <div class="cl-head">
+            <div class="cl-title-row">
+              <span class="cl-ver">v1.1.0</span>
+              <span class="cl-badge cl-feat">Feature</span>
+              <span class="cl-date">2026-12-22</span>
+              <span class="cl-hash">a5d7aa8</span>
+            </div>
+          </div>
+          <h2>Always-Visible Dark Navy Pill with 28-Bar Radial Equalizer</h2>
+          <ul>
+            <li>स्क्रीन पर हमेशा दिखने वाला डार्क नेवी पिल (ग्लोइंग ऑर्ब + 28 रेडियल व्हाइट इक्वलाइज़र बार + स्टेटस टेक्स्ट + सफेद Stop/Mute बटन)।</li>
+            <li>टाइपिंग बॉक्स पर क्लिक होते ही ऑटोमैटिक <code>Listening…</code> एनिमेशन।</li>
+          </ul>
+          <div class="cl-entry-footer">
+            <a class="cl-btn cl-btn-dl" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/download/v1.1.0/trisha-voice-typing-extension.zip">⬇ Download v1.1.0 .zip</a>
+            <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/tag/v1.1.0" target="_blank" rel="noopener">Release Notes ↗</a>
+            <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/commit/a5d7aa8" target="_blank" rel="noopener">Commit a5d7aa8 ↗</a>
+          </div>
+        </article>
+
+        <!-- v1.0.0 -->
+        <article id="v1.0.0" class="cl-entry" data-type="major">
+          <div class="cl-head">
+            <div class="cl-title-row">
+              <span class="cl-ver">v1.0.0</span>
+              <span class="cl-badge cl-init">Initial Release</span>
+              <span class="cl-date">2026-12-22</span>
+              <span class="cl-hash">68e896c</span>
+            </div>
+          </div>
+          <h2>Initial Release — Trisha Voice Typing Extension &amp; GitHub Pages Site</h2>
+          <ul>
+            <li>पहला Chrome MV3 वॉइस टाइपिंग एक्सटेंशन — कर्सर एक्टिव होते ही बोलकर टाइप करने वाला ऑटो-डिटेक्शन।</li>
+            <li><code>trisha-voice-agent</code> से प्रेरित हमेशा-ऑन ब्लिंक एनिमेशन, माइक्रोफ़ोन ऑन/ऑफ और <code>Alt+Shift+V</code> / <code>Alt+Shift+M</code> शॉर्टकट्स।</li>
+            <li>GitHub Pages डाउनलोड वेबसाइट लॉन्च।</li>
+          </ul>
+          <div class="cl-entry-footer">
+            <a class="cl-btn cl-btn-dl" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/download/v1.0.0/trisha-voice-typing-extension.zip">⬇ Download v1.0.0 .zip</a>
+            <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/tag/v1.0.0" target="_blank" rel="noopener">Release Notes ↗</a>
+            <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/commit/68e896c" target="_blank" rel="noopener">Commit 68e896c ↗</a>
+          </div>
+        </article>
+      </div>
+
+      <div id="clEmpty" class="cl-empty">
+        कोई भी वर्जन इस फ़िल्टर/खोज से मेल नहीं खाया। दूसरा शब्द या <strong>All</strong> चुनें।
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer wrap">
+    <div>
+      <strong>Trisha Voice Typing &amp; Browser Agent</strong> • Complete Changelog (v1.0.0 – v3.0.0)
+    </div>
+    <div class="footer-links">
+      <a href="./index.html">Home</a>
+      <a href="./downloads/trisha-voice-typing-extension-v3.0.0.zip" download="trisha-voice-typing-extension-v3.0.0.zip">Download v3.0.0 .zip</a>
+      <a href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension" target="_blank" rel="noopener">Source Code</a>
+      <a href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases" target="_blank" rel="noopener">All Releases</a>
+    </div>
+  </footer>
+
+  <script src="./changelog.js"></script>
+</body>
+</html>
