@@ -10,7 +10,7 @@
     <header>
       <canvas id="previewOrb" width="120" height="120"></canvas>
       <div>
-        <h1>Trisha Voice &amp; Agent <span style="font-size:13px;color:#93c5fd;font-weight:600;">v2.3.0</span></h1>
+        <h1>Trisha Voice &amp; Agent <span style="font-size:13px;color:#93c5fd;font-weight:600;">v2.4.0</span></h1>
         <p class="subtitle">हमेशा ऑन रहने वाला वॉइस टाइपिंग एक्सटेंशन — सिर्फ़ टाइपिंग कर्सर वाले बॉक्स में ही टाइप करता है।</p>
       </div>
     </header>
@@ -145,8 +145,36 @@
       </label>
       <label class="check-row">
         <input type="checkbox" id="speakReplies">
-        <span>Speak Trisha's replies out loud (Hindi / English TTS)</span>
+        <span>Speak Trisha's replies with <strong>Natural Google Gemini Voice (TTS)</strong></span>
       </label>
+      <label class="check-row">
+        <input type="checkbox" id="requireWakeWord">
+        <span>Require "Hey Trisha" wake word in Switch 2 (uncheck to execute every command immediately)</span>
+      </label>
+      <div class="form-row">
+        <label for="geminiVoice">Gemini Voice</label>
+        <select id="geminiVoice">
+          <option value="Kore">Kore — Female, firm (Trisha default)</option>
+          <option value="Zephyr">Zephyr — Female, bright</option>
+          <option value="Leda">Leda — Female, youthful</option>
+          <option value="Aoede">Aoede — Female, breezy</option>
+          <option value="Despina">Despina — Female, smooth</option>
+          <option value="Sulafat">Sulafat — Female, warm</option>
+          <option value="Puck">Puck — Male, upbeat</option>
+          <option value="Charon">Charon — Male, informative</option>
+          <option value="Fenrir">Fenrir — Male, energetic</option>
+          <option value="Orus">Orus — Male, firm</option>
+          <option value="Achird">Achird — Male, friendly</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label for="voiceStyle">Voice Tone / Accent</label>
+        <input id="voiceStyle" type="text" placeholder="e.g. Speak warmly in natural Hindi or Hinglish">
+      </div>
+      <div class="mic-row">
+        <button id="testVoiceBtn" class="btn secondary" type="button">🔊 Test Gemini Voice</button>
+        <span id="voiceStatus" class="badge">Uses Gemini API key above</span>
+      </div>
       <label class="check-row">
         <input type="checkbox" id="useAgentTabGroup">
         <span>Dedicated "Trisha" tab group (BrowserOS-style — agent tabs stay separate from yours)</span>

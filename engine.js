@@ -242,6 +242,8 @@ async function startAll() {
         else interim += t;
       }
       if (state.appMode === "agent") {
+        // Ignore Trisha's own TTS voice so she doesn't trigger commands on herself!
+        if (currentTtsSource) return;
         // In "Hey Trisha" mode, forward speech even when NO typing box is focused!
         if (finalChunk.trim()) {
           post({ type: "global:agentHeard", text: finalChunk.trim() });
@@ -338,14 +340,170 @@ chrome.runtime.onMessage.addListener((msg) => {
     }
   }
 
-  if (msg.type === "global:speak" && msg.text && window.speechSynthesis) {
-    try {
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(msg.text);
-      u.lang = /[\u0900-\u097F]/.test(msg.text) ? "hi-IN" : state.language || "en-IN";
-      u.rate = 1.03;
-      window.speechSynthesis.speak(u);
-    } catch {}
+// ---------- Google Gemini Natural Voice (TTS) ----------
+// Exact port of GeminiVoice + pcm_from from Vikram-Bosak/trisha-voice-agent (vani/gemini.py)
+const TTS_API_BASE = "https://generativelanguage.googleapis.com/v1beta";
+const TTS_RATE = 24000;
+let cachedTtsModel = { key: "", model: "" };
+let ttsAudioCtx = null;
+let currentTtsSource = null;
+
+function ttsModelVersion(name) {
+  const m = String(name).match(/^gemini-(\d+)(?:\.(\d+))?/);
+  return m ? [Number(m[1]), Number(m[2] || 0)] : [0, 0];
+}
+
+async function resolveGeminiTtsModel(apiKey) {
+  if (cachedTtsModel.key === apiKey && cachedTtsModel.model) return cachedTtsModel.model;
+  try {
+    const res = await fetch(`${TTS_API_BASE}/models?key=${encodeURIComponent(apiKey)}&pageSize=1000`);
+    if (!res.ok) return "gemini-2.5-flash-preview-tts";
+    const data = await res.json();
+    const pool = (data.models || [])
+      .map((m) => String(m.name || "").replace(/^models\//, ""))
+      .filter((n) => n.startsWith("gemini-") && n.includes("tts"));
+    pool.sort((a, b) => {
+      const va = ttsModelVersion(a);
+      const vb = ttsModelVersion(b);
+      if (vb[0] !== va[0]) return vb[0] - va[0];
+      if (vb[1] !== va[1]) return vb[1] - va[1];
+      const af = a.includes("flash") ? 1 : 0;
+      const bf = b.includes("flash") ? 1 : 0;
+      if (bf !== af) return bf - af;
+      return (a.includes("preview") ? 1 : 0) - (b.includes("preview") ? 1 : 0);
+    });
+    const chosen = pool[0] || "gemini-2.5-flash-preview-tts";
+    cachedTtsModel = { key: apiKey, model: chosen };
+    return chosen;
+  } catch {
+    return "gemini-2.5-flash-preview-tts";
+  }
+}
+
+function decodeBase64ToBytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+// Handles both raw 16-bit mono PCM (24 kHz) and RIFF/WAVE containers (no buzz/clicks!)
+function extractPcm16(raw) {
+  let bytes = raw;
+  let rate = TTS_RATE;
+  if (raw.length >= 12 &&
+      raw[0] === 0x52 && raw[1] === 0x49 && raw[2] === 0x46 && raw[3] === 0x46 && // RIFF
+      raw[8] === 0x57 && raw[9] === 0x41 && raw[10] === 0x56 && raw[11] === 0x45) { // WAVE
+    const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+    let pos = 12;
+    let dataSlice = null;
+    while (pos + 8 <= raw.length) {
+      const cid = String.fromCharCode(raw[pos], raw[pos + 1], raw[pos + 2], raw[pos + 3]);
+      const size = dv.getUint32(pos + 4, true);
+      const end = size === 0xFFFFFFFF ? raw.length : Math.min(raw.length, pos + 8 + size);
+      const body = raw.subarray(pos + 8, end);
+      if (cid === "fmt " && body.length >= 8) {
+        rate = new DataView(body.buffer, body.byteOffset, body.byteLength).getUint32(4, true);
+      } else if (cid === "data") {
+        dataSlice = body;
+      }
+      pos += 8 + size + (size & 1);
+    }
+    if (dataSlice) bytes = dataSlice;
+  }
+  const sampleCount = Math.floor(bytes.length / 2);
+  const floats = new Float32Array(sampleCount);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, sampleCount * 2);
+  for (let i = 0; i < sampleCount; i++) {
+    floats[i] = view.getInt16(i * 2, true) / 32768;
+  }
+  return { floats, rate };
+}
+
+function stopCurrentTts() {
+  if (currentTtsSource) {
+    try { currentTtsSource.stop(); } catch {}
+    currentTtsSource = null;
+  }
+  if (window.speechSynthesis) {
+    try { window.speechSynthesis.cancel(); } catch {}
+  }
+}
+
+function fallbackBrowserSpeak(text) {
+  if (!window.speechSynthesis || !text) return;
+  try {
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = /[\u0900-\u097F]/.test(text) ? "hi-IN" : state.language || "en-IN";
+    u.rate = 1.03;
+    window.speechSynthesis.speak(u);
+  } catch {}
+}
+
+async function speakWithGemini(text, apiKey, voiceName, style) {
+  stopCurrentTts();
+  const cleanText = String(text || "").trim();
+  if (!cleanText) return;
+  if (!apiKey) {
+    fallbackBrowserSpeak(cleanText);
+    return;
+  }
+
+  try {
+    const model = await resolveGeminiTtsModel(apiKey);
+    const prompt = style ? `${style.replace(/[: ]+$/, "")}: ${cleanText}` : cleanText;
+    const body = JSON.stringify({
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: {
+        responseModalities: ["AUDIO"],
+        speechConfig: {
+          voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceName || "Kore" } }
+        }
+      }
+    });
+
+    let res = await fetch(
+      `${TTS_API_BASE}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      { method: "POST", headers: { "Content-Type": "application/json" }, body }
+    );
+    if (res.status === 429 && !model.includes("lite")) {
+      const lite = model.replace("-flash-tts", "-flash-lite-tts");
+      if (lite !== model) {
+        res = await fetch(
+          `${TTS_API_BASE}/models/${encodeURIComponent(lite)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+          { method: "POST", headers: { "Content-Type": "application/json" }, body }
+        );
+      }
+    }
+    if (!res.ok) throw new Error(`TTS HTTP ${res.status}`);
+
+    const data = await res.json();
+    const inline = data.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+    if (!inline || !inline.data) throw new Error("No audio returned");
+
+    const { floats, rate } = extractPcm16(decodeBase64ToBytes(inline.data));
+    if (!ttsAudioCtx) ttsAudioCtx = new AudioContext();
+    if (ttsAudioCtx.state === "suspended") await ttsAudioCtx.resume();
+
+    const buf = ttsAudioCtx.createBuffer(1, floats.length, rate);
+    buf.getChannelData(0).set(floats);
+    const src = ttsAudioCtx.createBufferSource();
+    src.buffer = buf;
+    src.connect(ttsAudioCtx.destination);
+    currentTtsSource = src;
+    src.onended = () => {
+      if (currentTtsSource === src) currentTtsSource = null;
+    };
+    src.start(0);
+  } catch (e) {
+    setStatus(`Gemini TTS fallback: ${e.message || e}`);
+    fallbackBrowserSpeak(cleanText);
+  }
+}
+
+  if (msg.type === "global:speak" && msg.text) {
+    speakWithGemini(msg.text, msg.apiKey || "", msg.voice || "Kore", msg.style || "");
   }
 });
 

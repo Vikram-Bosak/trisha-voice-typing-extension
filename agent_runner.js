@@ -89,13 +89,26 @@ async function agentResolveModel(apiKey, preferred) {
   }
 }
 
+let agentLastMouse = { x: 200, y: 140 };
+
 function agentIsScriptable(url) {
   return Boolean(url && /^https?:\/\//i.test(url) && !/^https:\/\/chrome(webstore)?\.google\.com/i.test(url));
 }
 
+function agentIsProtectedTab(tab) {
+  const url = (tab && tab.url) || "";
+  return /^chrome-extension:\/\//i.test(url) && url.includes("/engine.html");
+}
+
 async function agentActiveTab() {
-  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-  return tab || null;
+  const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (active && !agentIsProtectedTab(active)) return active;
+  // Never target our own engine.html mic tab! Pick the most recent normal tab instead.
+  const all = await chrome.tabs.query({ lastFocusedWindow: true });
+  const webTab = all.find((t) => !agentIsProtectedTab(t) && /^https?:\/\//i.test(t.url || ""));
+  if (webTab) return webTab;
+  const anyOther = all.find((t) => !agentIsProtectedTab(t));
+  return anyOther || null;
 }
 
 async function agentWaitLoad(tabId, timeoutMs = 8000) {
@@ -213,23 +226,52 @@ async function agentGetElementBox(tabId, id) {
 
 async function agentMouseClick(tabId, x, y) {
   await agentShowCursorRipple(tabId, x, y, "click");
-  await agentCdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+  // Smooth human-like mouse glide via CDP before clicking
+  const steps = 6;
+  const sx = agentLastMouse.x;
+  const sy = agentLastMouse.y;
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    const ease = 1 - Math.pow(1 - t, 2);
+    const cx = sx + (x - sx) * ease;
+    const cy = sy + (y - sy) * ease;
+    await agentCdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", x: cx, y: cy });
+    await new Promise((r) => setTimeout(r, 18));
+  }
+  agentLastMouse = { x, y };
   await agentCdp(tabId, "Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
   await agentCdp(tabId, "Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
 }
 
-// BrowserOS-style visual indicator so the user can watch every click/hover/type live!
+// BrowserOS-style visual gliding cursor + click ripple so the user can watch every action live!
 async function agentShowCursorRipple(tabId, x, y, kind = "click") {
   try {
     await chrome.scripting.executeScript({
       target: { tabId },
       func: (px, py, k) => {
+        // Persistent glowing virtual cursor pointer
+        let cur = document.getElementById("trisha-virtual-cursor");
+        if (!cur) {
+          cur = document.createElement("div");
+          cur.id = "trisha-virtual-cursor";
+          cur.style.cssText =
+            "position:fixed;left:200px;top:140px;width:18px;height:18px;border-radius:50%;" +
+            "background:radial-gradient(circle,#60a5fa 0%,#2563eb 70%);border:2px solid #fff;" +
+            "box-shadow:0 0 16px rgba(37,99,235,0.9);pointer-events:none;z-index:2147483646;" +
+            "transform:translate(-50%,-50%);transition:left 0.24s ease-out,top 0.24s ease-out;";
+          (document.documentElement || document.body).appendChild(cur);
+        }
+        cur.style.left = `${px}px`;
+        cur.style.top = `${py}px`;
+        clearTimeout(window.__trishaCurFade);
+        window.__trishaCurFade = setTimeout(() => { cur && cur.remove(); }, 3000);
+
         const ring = document.createElement("div");
         const color = k === "hover" ? "#7C3AED" : "#2563EB";
         ring.style.cssText =
           `position:fixed;left:${px}px;top:${py}px;width:14px;height:14px;border-radius:50%;` +
           `border:3px solid ${color};background:rgba(37,99,235,0.22);pointer-events:none;` +
-          `z-index:2147483646;transform:translate(-50%,-50%) scale(0.6);opacity:1;` +
+          `z-index:2147483645;transform:translate(-50%,-50%) scale(0.6);opacity:1;` +
           `transition:transform 0.45s cubic-bezier(0.22,1,0.36,1),opacity 0.45s ease;`;
         (document.documentElement || document.body).appendChild(ring);
         requestAnimationFrame(() => {
@@ -288,10 +330,11 @@ async function agentExecTool(name, args, hooks) {
   switch (name) {
     case "navigate": {
       const url = toUrl(args.target);
-      if (tabId == null) {
+      if (tabId == null || agentIsProtectedTab(activeTab) || !/^https?:\/\//i.test(activeTab.url || "")) {
         const c = await chrome.tabs.create({ url, active: true });
+        await agentAddTabToGroup(c.id, hooks.useAgentTabGroup);
         await agentWaitLoad(c.id);
-        return { result: `Opened ${url}` };
+        return { result: `Opened ${url} in a new tab.` };
       }
       await chrome.tabs.update(tabId, { url, active: true });
       await agentWaitLoad(tabId);

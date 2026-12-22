@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Trisha Voice Typing & Browser Agent",
-  "version": "2.3.0",
-  "description": "All-in-One Chrome extension: (1) Real-time Voice Typing + Auto-Copy, (2) 'Hey Trisha' Chrome Agent with Live Activity Sidebar & Any LLM API.",
+  "version": "2.4.0",
+  "description": "All-in-One Chrome extension: (1) Real-time Voice Typing + Auto-Copy, (2) 'Hey Trisha' Chrome Agent with natural Gemini TTS Voice, Live Activity Sidebar, gliding cursor & Any LLM API.",
   "permissions": [
     "storage",
     "offscreen",

@@ -29,6 +29,9 @@ const DEFAULTS = {
   copyMode: "session", // "session" | "phrase"
   confirmRisky: true,
   speakReplies: true,
+  requireWakeWord: false, // Default OFF in Switch 2 so every spoken command runs immediately!
+  geminiVoice: "Kore",    // Natural Gemini TTS voice (same default as trisha-voice-agent)
+  voiceStyle: "Speak warmly and naturally in Hindi or English matching the message",
   maxSteps: 16,
   useAgentTabGroup: true,
   savedWorkflows: [
@@ -113,6 +116,9 @@ function sanitizeForContent(s) {
     appMode: s.appMode || "typing",
     confirmRisky: s.confirmRisky !== false,
     speakReplies: s.speakReplies !== false,
+    requireWakeWord: Boolean(s.requireWakeWord),
+    geminiVoice: s.geminiVoice || "Kore",
+    voiceStyle: s.voiceStyle || "",
     maxSteps: s.maxSteps || 16
   };
 }
@@ -184,12 +190,23 @@ function updateBadge() {
   }
 }
 
+function speakViaEngine(text) {
+  if (!settings.speakReplies || !text || globalMicTabId == null) return;
+  chrome.tabs.sendMessage(globalMicTabId, {
+    type: "global:speak",
+    text: String(text),
+    apiKey: (settings.geminiApiKey || "").trim(),
+    voice: settings.geminiVoice || "Kore",
+    style: settings.voiceStyle || ""
+  }).catch(() => {});
+}
+
 async function handleAgentVoiceInput(rawText) {
   if (!settings.enabled || settings.muted || settings.appMode !== "agent") return;
   const text = String(rawText || "").trim();
   if (!text) return;
 
-  // Answer pending confirmation by voice ("yes" / "haan" / "no" / "nahi")
+  // Answer pending confirmation / hand-off by voice ("yes" / "haan" / "no" / "nahi")
   if (agentAskingQuestion) {
     if (TrishaWake.isYes(text)) {
       agentAskingQuestion = false;
@@ -206,9 +223,9 @@ async function handleAgentVoiceInput(rawText) {
   const wake = TrishaWake.splitWake(text);
   const awake = Date.now() < agentAwakeUntil;
 
-  if (TrishaWake.isStop(text) && (awake || agentRunning || wake.called)) {
+  if (TrishaWake.isStop(text) && (awake || agentRunning || wake.called || !settings.requireWakeWord)) {
     agentStopNow();
-    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    const tab = await agentActiveTab();
     if (tab && tab.id != null) {
       sendToTopFrame(tab.id, { type: "trisha:pillState", mode: "idle", text: "Stopped", detail: "" });
     }
@@ -219,7 +236,7 @@ async function handleAgentVoiceInput(rawText) {
   if (TrishaWake.isSleep(text) && (awake || wake.called)) {
     agentAwakeUntil = 0;
     agentStopNow();
-    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    const tab = await agentActiveTab();
     if (tab && tab.id != null) {
       sendToTopFrame(tab.id, { type: "trisha:pillState", mode: "idle", text: 'Say "Hey Trisha"', detail: "" });
     }
@@ -227,8 +244,9 @@ async function handleAgentVoiceInput(rawText) {
     return;
   }
 
-  if (!wake.called && !awake) {
-    return; // Ignore background talk until "Hey Trisha" is spoken!
+  // Only block non-wake utterances if user explicitly turned ON "Require Hey Trisha wake word"
+  if (settings.requireWakeWord && !wake.called && !awake) {
+    return;
   }
 
   // Wake up & keep awake for 30s follow-up window
@@ -236,14 +254,12 @@ async function handleAgentVoiceInput(rawText) {
   updateBadge();
 
   const command = wake.called ? wake.command : text;
-  const [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   if (!command) {
-    if (activeTab && activeTab.id != null) {
-      sendToTopFrame(activeTab.id, { type: "trisha:pillState", mode: "listening", text: "Yes? Boliye…", detail: "" });
+    const tab = await agentActiveTab();
+    if (tab && tab.id != null) {
+      sendToTopFrame(tab.id, { type: "trisha:pillState", mode: "listening", text: "Yes? Boliye…", detail: "" });
     }
-    if (settings.speakReplies && globalMicTabId != null) {
-      chrome.tabs.sendMessage(globalMicTabId, { type: "global:speak", text: "Ji, boliye?" }).catch(() => {});
-    }
+    speakViaEngine("Ji, boliye?");
     return;
   }
 
@@ -331,9 +347,7 @@ async function dispatchAgentCommand(command) {
         activityState.pendingPrompt = null;
         emitActivity();
         pushPill("typing", "Trisha", reply, { lingerMs: Math.min(16000, Math.max(4500, 3500 + reply.length * 50)) });
-        if (settings.speakReplies && globalMicTabId != null) {
-          chrome.tabs.sendMessage(globalMicTabId, { type: "global:speak", text: reply }).catch(() => {});
-        }
+        speakViaEngine(reply);
         updateBadge();
       },
       copyText: (tabId, text) => {
@@ -370,9 +384,7 @@ async function dispatchAgentCommand(command) {
         activityState.pendingPrompt = { title: "Your turn (Login/CAPTCHA)", text: message };
         emitActivity();
         pushPill("warning", "Your turn (Login/CAPTCHA)", message, { confirmButtons: true });
-        if (settings.speakReplies && globalMicTabId != null) {
-          chrome.tabs.sendMessage(globalMicTabId, { type: "global:speak", text: message }).catch(() => {});
-        }
+        speakViaEngine(message);
         return new Promise((resolve) => {
           agentPendingConfirm = (allow) => {
             agentAskingQuestion = false;
@@ -509,12 +521,6 @@ function syncGlobalMic() {
 }
 
 async function openOrFocusGlobalMicTab() {
-  // Always ensure Free Web Speech engine is selected
-  if (settings.engine !== "webspeech") {
-    settings.engine = "webspeech";
-    await chrome.storage.local.set({ engine: "webspeech" });
-    await closeOffscreen();
-  }
   if (!settings.enabled) {
     settings.enabled = true;
     await chrome.storage.local.set({ enabled: true });
@@ -524,11 +530,11 @@ async function openOrFocusGlobalMicTab() {
     await chrome.storage.local.set({ muted: false });
   }
 
-  // Check if engine tab already exists
+  // Check if engine tab already exists — NEVER steal active focus away from the user's tab if already running!
   const existing = await chrome.tabs.query({ url: ENGINE_URL });
   if (existing && existing.length > 0) {
     globalMicTabId = existing[0].id;
-    await chrome.tabs.update(globalMicTabId, { active: true, pinned: true });
+    await chrome.tabs.update(globalMicTabId, { pinned: true, active: !globalMicReady });
     syncGlobalMic();
     return globalMicTabId;
   }
@@ -763,10 +769,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg.type === "trisha:switchMode") {
     const nextMode = msg.appMode === "agent" ? "agent" : "typing";
+    // Call openActivitySidebar FIRST (synchronously before any await) so Chrome keeps the user gesture!
+    if (nextMode === "agent") {
+      openActivitySidebar();
+    }
     saveSettings({ appMode: nextMode }).then(async (s) => {
       if (nextMode === "agent") {
-        // Open Live Activity Sidebar + Global Mic tab automatically!
-        await openActivitySidebar();
         await openOrFocusGlobalMicTab();
       } else {
         agentAwakeUntil = 0;

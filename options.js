@@ -19,8 +19,14 @@ const fields = {
   maxSteps: document.getElementById("maxSteps"),
   confirmRisky: document.getElementById("confirmRisky"),
   speakReplies: document.getElementById("speakReplies"),
+  requireWakeWord: document.getElementById("requireWakeWord"),
+  geminiVoice: document.getElementById("geminiVoice"),
+  voiceStyle: document.getElementById("voiceStyle"),
   useAgentTabGroup: document.getElementById("useAgentTabGroup")
 };
+
+const testVoiceBtn = document.getElementById("testVoiceBtn");
+const voiceStatus = document.getElementById("voiceStatus");
 
 const llmBaseUrlRow = document.getElementById("llmBaseUrlRow");
 const llmApiKeyRow = document.getElementById("llmApiKeyRow");
@@ -152,10 +158,69 @@ async function load() {
   fields.maxSteps.value = s.maxSteps || 16;
   fields.confirmRisky.checked = s.confirmRisky !== false;
   fields.speakReplies.checked = s.speakReplies !== false;
+  fields.requireWakeWord.checked = Boolean(s.requireWakeWord);
+  fields.geminiVoice.value = s.geminiVoice || "Kore";
+  fields.voiceStyle.value = s.voiceStyle || "";
   fields.useAgentTabGroup.checked = s.useAgentTabGroup !== false;
   updateProviderVisibility();
   loadSessions();
 }
+
+testVoiceBtn.addEventListener("click", async () => {
+  const key = fields.geminiApiKey.value.trim();
+  if (!key) {
+    voiceStatus.textContent = "Add Gemini API key first";
+    voiceStatus.className = "badge err";
+    return;
+  }
+  const voice = fields.geminiVoice.value || "Kore";
+  const style = fields.voiceStyle.value.trim();
+  const sample = "नमस्ते! मैं तृषा हूँ। अब मैं आपके Chrome को रियल टाइम में कंट्रोल करने के लिए तैयार हूँ।";
+  voiceStatus.textContent = "Synthesizing…";
+  voiceStatus.className = "badge";
+  try {
+    const prompt = style ? `${style.replace(/[: ]+$/, "")}: ${sample}` : sample;
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(key)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            responseModalities: ["AUDIO"],
+            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } }
+          }
+        })
+      }
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const b64 = data.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+    if (!b64) throw new Error("No audio returned");
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const offset = bytes[0] === 0x52 ? 44 : 0;
+    const count = Math.floor((bytes.length - offset) / 2);
+    const floats = new Float32Array(count);
+    const view = new DataView(bytes.buffer, offset, count * 2);
+    for (let i = 0; i < count; i++) floats[i] = view.getInt16(i * 2, true) / 32768;
+    const ac = new AudioContext();
+    const buf = ac.createBuffer(1, count, 24000);
+    buf.getChannelData(0).set(floats);
+    const src = ac.createBufferSource();
+    src.buffer = buf;
+    src.connect(ac.destination);
+    src.onended = () => ac.close().catch(() => {});
+    src.start(0);
+    voiceStatus.textContent = `Playing ${voice} ✓`;
+    voiceStatus.className = "badge ok";
+  } catch (e) {
+    voiceStatus.textContent = `Error: ${e.message || e}`;
+    voiceStatus.className = "badge err";
+  }
+});
 
 fields.llmProvider.addEventListener("change", () => {
   const p = fields.llmProvider.value;
@@ -359,6 +424,9 @@ saveBtn.addEventListener("click", async () => {
     maxSteps: Math.max(3, Math.min(30, Number(fields.maxSteps.value) || 16)),
     confirmRisky: fields.confirmRisky.checked,
     speakReplies: fields.speakReplies.checked,
+    requireWakeWord: fields.requireWakeWord.checked,
+    geminiVoice: fields.geminiVoice.value || "Kore",
+    voiceStyle: fields.voiceStyle.value.trim(),
     useAgentTabGroup: fields.useAgentTabGroup.checked
   };
   await chrome.runtime.sendMessage({ type: "trisha:updateSettings", patch });
