@@ -271,7 +271,7 @@ async function load() {
   fields.llmBaseUrl.value = s.llmBaseUrl || "";
   fields.llmApiKey.value = s.llmApiKey || "";
   fields.llmModel.value = s.llmModel || "";
-  fields.maxSteps.value = s.maxSteps || 16;
+  fields.maxSteps.value = s.maxSteps || 40;
   fields.confirmRisky.checked = s.confirmRisky !== false;
   fields.speakReplies.checked = s.speakReplies !== false;
   fields.requireWakeWord.checked = Boolean(s.requireWakeWord);
@@ -579,7 +579,7 @@ saveBtn.addEventListener("click", async () => {
     llmBaseUrl: fields.llmBaseUrl.value.trim(),
     llmApiKey: lp === "gemini" ? apiKey : activeLlmKey,
     llmModel: fields.llmModel.value.trim(),
-    maxSteps: Math.max(3, Math.min(30, Number(fields.maxSteps.value) || 16)),
+    maxSteps: Math.max(5, Math.min(80, Number(fields.maxSteps.value) || 40)),
     confirmRisky: fields.confirmRisky.checked,
     speakReplies: fields.speakReplies.checked,
     requireWakeWord: fields.requireWakeWord.checked,

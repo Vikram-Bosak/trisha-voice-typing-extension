@@ -9,6 +9,7 @@ let agentStopRequested = false;
 let agentRunSeq = 0;
 let agentAbortController = null;
 let agentLockedTabId = null; // Dual-cursor lock: keeps working on Trisha's own tab even if user clicks elsewhere!
+let agentCurrentPlan = null; // Persistent checklist { finalGoal, steps } kept OUTSIDE compacted history!
 let agentPendingConfirm = null;
 let agentAttachedTabs = new Map();
 let agentModelCache = { tag: "", model: "" };
@@ -222,12 +223,12 @@ async function agentBuildState(activeTab) {
       const [res] = await chrome.scripting.executeScript({
         target: { tabId: activeTab.id },
         func: pageSnapshotFn,
-        args: [140]
+        args: [220]
       });
       const snap = res && res.result;
       if (snap) {
         pageSection = [
-          `Active Tab: "${snap.title}" (${snap.url})`,
+          `Active Tab: "${snap.title}" (${snap.url})${snap.hasModal ? " [OPEN MODAL DETECTED — listed FIRST]" : ""}`,
           `Scroll: ${snap.scrollY} / ${snap.scrollMax} | Viewport: ${snap.viewportW}x${snap.viewportH}`,
           `Visible Interactive Elements (${snap.items.length}):`,
           snap.items.join("\n") || "(no visible interactive elements)"
@@ -476,6 +477,13 @@ function buildEffectiveSystemPrompt(userMemory, execMode = "act") {
   return `${base}\n\nUser Personal Memory (always remember & follow in every chat):\n${mem.slice(0, 1200)}`;
 }
 
+function formatPlanReminder(plan) {
+  if (!plan || !Array.isArray(plan.steps) || !plan.steps.length) return "";
+  const mark = { done: "[x]", in_progress: "[>]", blocked: "[!]", pending: "[ ]" };
+  const lines = plan.steps.map((s, i) => `${mark[s.status] || "[ ]"} ${i + 1}. ${s.label}`);
+  return `\n---\nActive Checklist (FINAL GOAL: ${plan.finalGoal || "complete all steps"}):\n${lines.join("\n")}\nDo NOT call finish until all items are [x] and all requested values/files are included in your reply.\n---`;
+}
+
 // Compact older DOM snapshot text safely in-place (NEVER drops/splits tool_calls or functionResponse turns!)
 function compactHistory(list, keepRecent = 6) {
   if (!Array.isArray(list) || list.length <= keepRecent + 2) return list;
@@ -507,6 +515,23 @@ async function agentExecTool(name, args, hooks) {
   const tabId = activeTab ? activeTab.id : null;
   const activeRule = activeTab ? getSiteRule(activeTab.url, hooks.siteRules) : "default";
   const execMode = hooks.execMode || "act";
+
+  // Long-horizon persistent checklist tool (shown live in Side Panel & injected into every turn!)
+  if (name === "update_plan") {
+    const steps = Array.isArray(args.steps)
+      ? args.steps.slice(0, 20).map((s) => ({
+          label: String((s && s.label) || "").trim().slice(0, 140),
+          status: ["pending", "in_progress", "done", "blocked"].includes(s && s.status) ? s.status : "pending"
+        })).filter((s) => s.label)
+      : [];
+    agentCurrentPlan = {
+      finalGoal: String(args.final_goal || "").trim().slice(0, 260),
+      steps
+    };
+    if (hooks.onPlan) hooks.onPlan(agentCurrentPlan);
+    const doneCount = steps.filter((s) => s.status === "done").length;
+    return { result: `Plan updated (${doneCount}/${steps.length} done). Keep executing until every step is done.` };
+  }
 
   // FreeFall-style Batch Actions burst: executes 2–8 sequential steps with ZERO intermediate LLM wait!
   if (name === "batch_actions") {
@@ -739,7 +764,7 @@ async function agentExecTool(name, args, hooks) {
       const [res] = await chrome.scripting.executeScript({
         target: { tabId },
         func: readPageTextFn,
-        args: [7500]
+        args: [12000]
       });
       return { text: (res && res.result) || "(empty)" };
     }
@@ -1006,8 +1031,9 @@ async function runOpenAICompatAgent(cmd, opts, hooks, sessionRecord) {
     { role: "user", content: firstUserContent }
   ];
 
-  const maxSteps = Math.max(3, Math.min(30, Number(opts.maxSteps) || 16));
+  const maxSteps = Math.max(5, Math.min(80, Number(opts.maxSteps) || 40));
   let finalReply = "";
+  let hitMaxSteps = false;
   let lastStateSig = initialState;
 
   for (let step = 1; step <= maxSteps; step++) {
@@ -1082,6 +1108,7 @@ async function runOpenAICompatAgent(cmd, opts, hooks, sessionRecord) {
           execMode: opts.execMode || "act",
           siteRules: opts.siteRules || [],
           useAgentTabGroup: opts.useAgentTabGroup !== false,
+          onPlan: hooks.onPlan,
           askConfirm: hooks.askConfirm,
           askHandoff: hooks.askHandoff,
           copyText: hooks.copyText
@@ -1114,9 +1141,10 @@ async function runOpenAICompatAgent(cmd, opts, hooks, sessionRecord) {
 
     const tabNow = await agentActiveTab();
     const nextState = await agentBuildState(tabNow);
-    const stateText = nextState === lastStateSig
+    const planReminder = formatPlanReminder(agentCurrentPlan);
+    const stateText = (nextState === lastStateSig
       ? "Updated browser state: (unchanged from previous step — change-gated to save latency/tokens)"
-      : `Updated browser state:\n${nextState}`;
+      : `Updated browser state:\n${nextState}`) + planReminder;
     lastStateSig = nextState;
     if (pendingImage) {
       messages.push({
@@ -1132,8 +1160,14 @@ async function runOpenAICompatAgent(cmd, opts, hooks, sessionRecord) {
         content: stateText
       });
     }
+    if (step === maxSteps && !finalReply && !agentStopRequested) {
+      hitMaxSteps = true;
+    }
   }
 
+  if (hitMaxSteps && !finalReply) {
+    return { __paused: true, reply: `Paused at step ${maxSteps}/${maxSteps} before finishing all steps. Click "Continue" in the Side Panel to keep going.` };
+  }
   return finalReply || "Done.";
 }
 
@@ -1159,6 +1193,9 @@ async function runTrishaBrowserAgent(commandText, opts, hooks) {
 
   agentRunning = true;
   agentStopRequested = false;
+  // Preserve plan ONLY when explicitly continuing a paused multi-step task!
+  agentCurrentPlan = opts.initialPlan ? JSON.parse(JSON.stringify(opts.initialPlan)) : null;
+  if (agentCurrentPlan && hooks.onPlan) hooks.onPlan(agentCurrentPlan);
   // Lock onto the initial working tab so user's mouse clicks elsewhere never hijack this task!
   const startTab = await agentActiveTab();
   agentLockedTabId = startTab ? startTab.id : null;
@@ -1176,13 +1213,15 @@ async function runTrishaBrowserAgent(commandText, opts, hooks) {
   try {
     // Route non-Gemini providers through the universal OpenAI-compatible loop!
     if (provider !== "gemini") {
-      const reply = await runOpenAICompatAgent(cmd, { ...opts, provider, signal: controller.signal }, hooks, sessionRecord);
+      const resOut = await runOpenAICompatAgent(cmd, { ...opts, provider, signal: controller.signal }, hooks, sessionRecord);
       if (myRunId !== agentRunSeq) return "";
+      const isPaused = Boolean(resOut && typeof resOut === "object" && resOut.__paused);
+      const reply = isPaused ? resOut.reply : String(resOut || "Done.");
       sessionRecord.reply = reply;
-      sessionRecord.status = isStale() ? "stopped" : "done";
+      sessionRecord.status = isPaused ? "paused" : (isStale() ? "stopped" : "done");
       agentSaveSession(sessionRecord);
       agentHistory = [...agentHistory.slice(-5), cmd];
-      hooks.onReply(reply);
+      hooks.onReply(reply, { paused: isPaused, plan: agentCurrentPlan });
       return reply;
     }
 
@@ -1197,7 +1236,7 @@ async function runTrishaBrowserAgent(commandText, opts, hooks) {
       ? `\nRecent commands (background only):\n${agentHistory.slice(-3).map((h) => `- ${h}`).join("\n")}\n`
       : "";
 
-    const initParts = [{ text: `${historyNote}User command: ${cmd}\n\nCurrent browser state:\n${initialState}` }];
+    const initParts = [{ text: `${historyNote}User command: ${cmd}${formatPlanReminder(agentCurrentPlan)}\n\nCurrent browser state:\n${initialState}` }];
     if (opts.attachedImage && opts.attachedImage.includes(",")) {
       const [meta, b64] = opts.attachedImage.split(",", 2);
       const mime = (meta.match(/data:([^;]+)/) || [])[1] || "image/jpeg";
@@ -1206,8 +1245,9 @@ async function runTrishaBrowserAgent(commandText, opts, hooks) {
 
     let contents = [{ role: "user", parts: initParts }];
 
-    const maxSteps = Math.max(3, Math.min(30, Number(opts.maxSteps) || 16));
+    const maxSteps = Math.max(5, Math.min(80, Number(opts.maxSteps) || 40));
     let finalReply = "";
+    let hitMaxSteps = false;
     let lastStateSig = initialState;
 
     for (let step = 1; step <= maxSteps; step++) {
@@ -1299,6 +1339,7 @@ async function runTrishaBrowserAgent(commandText, opts, hooks) {
             execMode: opts.execMode || "act",
             siteRules: opts.siteRules || [],
             useAgentTabGroup: opts.useAgentTabGroup !== false,
+            onPlan: hooks.onPlan,
             askConfirm: hooks.askConfirm,
             askHandoff: hooks.askHandoff,
             copyText: hooks.copyText
@@ -1325,23 +1366,30 @@ async function runTrishaBrowserAgent(commandText, opts, hooks) {
 
       const tabNow = await agentActiveTab();
       const nextState = await agentBuildState(tabNow);
-      const stateText = nextState === lastStateSig
+      const planReminder = formatPlanReminder(agentCurrentPlan);
+      const stateText = (nextState === lastStateSig
         ? "Updated browser state: (unchanged from previous step — change-gated to save latency/tokens)"
-        : `Updated browser state:\n${nextState}`;
+        : `Updated browser state:\n${nextState}`) + planReminder;
       lastStateSig = nextState;
+      if (step === maxSteps && !finalReply && !isStale()) {
+        hitMaxSteps = true;
+      }
       contents.push({
         role: "user",
         parts: [...respParts, ...visionParts, { text: stateText }]
       });
     }
 
-      if (myRunId !== agentRunSeq) return "";
-      if (!finalReply) finalReply = "Done.";
+    if (myRunId !== agentRunSeq) return "";
+    if (hitMaxSteps && !finalReply) {
+      finalReply = `Paused at step ${maxSteps}/${maxSteps} before finishing all steps. Click "Continue" in the Side Panel to finish the remaining checklist items.`;
+    }
+    if (!finalReply) finalReply = "Done.";
     sessionRecord.reply = finalReply;
-    sessionRecord.status = isStale() ? "stopped" : "done";
+    sessionRecord.status = hitMaxSteps ? "paused" : (isStale() ? "stopped" : "done");
     agentSaveSession(sessionRecord);
     agentHistory = [...agentHistory.slice(-5), cmd];
-    hooks.onReply(finalReply);
+    hooks.onReply(finalReply, { paused: hitMaxSteps, plan: agentCurrentPlan });
     return finalReply;
   } catch (e) {
     if (myRunId !== agentRunSeq || (e && e.name === "AbortError")) return "";

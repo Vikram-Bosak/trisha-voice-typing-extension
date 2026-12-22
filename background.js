@@ -34,7 +34,7 @@ const DEFAULTS = {
   requireWakeWord: false, // Default OFF in Switch 2 so every spoken command runs immediately!
   geminiVoice: "Kore",    // Natural Gemini TTS voice (same default as trisha-voice-agent)
   voiceStyle: "Speak warmly and naturally in Hindi or English matching the message",
-  maxSteps: 16,
+  maxSteps: 40, // Long-horizon tasks (Google Cloud OAuth, AWS, Stripe, etc.) need 25–45 steps!
   useAgentTabGroup: false, // Off by default so tabs stay normal (don't force into one purple group!)
   openPanelOnActionClick: false, // Nanobrowser mode: clicking toolbar icon opens Side Panel directly
   safetyMode: "ask",       // Nanobrowser: "ask" (confirm risky) | "auto" (run freely)
@@ -92,7 +92,9 @@ let activityState = {
   provider: "",
   model: "",
   step: 0,
-  maxSteps: 16,
+  maxSteps: 40,
+  plan: null,
+  paused: false,
   steps: [],
   reply: "",
   pendingPrompt: null
@@ -482,7 +484,9 @@ async function dispatchAgentCommand(command, extraOpts = {}) {
     model: model || "auto",
     execMode: settings.execMode || "act",
     step: 0,
-    maxSteps: settings.maxSteps || 16,
+    maxSteps: settings.maxSteps || 40,
+    plan: extraOpts.initialPlan || null,
+    paused: false,
     totalMs: 0,
     steps: [],
     reply: "",
@@ -498,13 +502,14 @@ async function dispatchAgentCommand(command, extraOpts = {}) {
       baseUrl,
       apiKey,
       model,
-      maxSteps: settings.maxSteps || 16,
+      maxSteps: settings.maxSteps || 40,
       confirmRisky: settings.confirmRisky !== false,
       safetyMode: settings.safetyMode || "ask",
       execMode: settings.execMode || "act",
       siteRules: Array.isArray(settings.siteRules) ? settings.siteRules : [],
       userMemory: settings.userMemory || "",
       attachedImage: extraOpts.attachedImage || null,
+      initialPlan: extraOpts.initialPlan || null,
       useAgentTabGroup: Boolean(settings.useAgentTabGroup)
     },
     {
@@ -512,6 +517,11 @@ async function dispatchAgentCommand(command, extraOpts = {}) {
         if (!isCurrent()) return;
         activityState.provider = prov;
         activityState.model = mod;
+        emitActivity();
+      },
+      onPlan: (plan) => {
+        if (!isCurrent()) return;
+        activityState.plan = plan;
         emitActivity();
       },
       onStep: (entry, step, maxSteps) => {
@@ -533,17 +543,19 @@ async function dispatchAgentCommand(command, extraOpts = {}) {
         }
         pushPill(mode, text, detail);
       },
-      onReply: (reply) => {
+      onReply: (reply, meta = {}) => {
         if (!isCurrent()) return;
         agentAwakeUntil = Date.now() + 30000;
         lastAgentReply = { text: String(reply || ""), at: Date.now() };
         activityState.running = false;
-        activityState.status = agentStopRequested ? "stopped" : "done";
+        activityState.paused = Boolean(meta && meta.paused);
+        if (meta && meta.plan) activityState.plan = meta.plan;
+        activityState.status = meta && meta.paused ? "paused" : (agentStopRequested ? "stopped" : "done");
         activityState.totalMs = Date.now() - runStartedAt;
         activityState.reply = reply;
         activityState.pendingPrompt = null;
         emitActivity();
-        pushPill("typing", "Trisha", reply, { lingerMs: Math.min(10000, Math.max(3000, 2200 + reply.length * 40)) });
+        pushPill("typing", meta && meta.paused ? "Paused" : "Trisha", reply, { lingerMs: Math.min(10000, Math.max(3000, 2200 + reply.length * 40)) });
         // FreeFall-style: only speak aloud when user turns ON Speak Replies (and not in Quiet mode)!
         if (!settings.quietMode && settings.speakReplies) {
           speakViaEngine(reply);
@@ -1016,6 +1028,26 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       model: msg.model || "",
       attachedImage: msg.attachedImage || null
     }).catch((e) => {
+      activityState.running = false;
+      activityState.status = "error";
+      activityState.reply = String((e && e.message) || e);
+      emitActivity();
+    });
+    sendResponse({ ok: true });
+    return false;
+  }
+
+  if (msg.type === "trisha:continueAgent") {
+    const prevCmd = activityState.command || "Continue completing the remaining checklist steps.";
+    const prevPlan = activityState.plan || null;
+    dispatchAgentCommand(
+      `Continue the task from the current browser state until ALL checklist items are done and return all requested outputs.\nOriginal request: ${prevCmd}`,
+      {
+        provider: activityState.provider || "",
+        model: activityState.model || "",
+        initialPlan: prevPlan
+      }
+    ).catch((e) => {
       activityState.running = false;
       activityState.status = "error";
       activityState.reply = String((e && e.message) || e);

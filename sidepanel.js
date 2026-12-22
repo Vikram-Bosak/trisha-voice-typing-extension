@@ -24,6 +24,11 @@ const taskStepMeta = document.getElementById("taskStepMeta");
 const taskCmd = document.getElementById("taskCmd");
 const progressBar = document.getElementById("progressBar");
 const providerMeta = document.getElementById("providerMeta");
+const continueBtn = document.getElementById("continueBtn");
+const planCard = document.getElementById("planCard");
+const planMeta = document.getElementById("planMeta");
+const planGoal = document.getElementById("planGoal");
+const planList = document.getElementById("planList");
 const confirmCard = document.getElementById("confirmCard");
 const confirmTitle = document.getElementById("confirmTitle");
 const confirmText = document.getElementById("confirmText");
@@ -53,7 +58,7 @@ const TOOL_ICON = {
   new_tab: "➕", open_tabs: "🗂️", open_links: "🔗", switch_tab: "⇄", close_tabs: "✕",
   group_tabs: "🟣", compile_tabs: "📚", extract_table: "📊", search_history: "🕘",
   search_bookmarks: "⭐", copy_text: "📋", ask_user_handoff: "🙋", save_file: "💾",
-  batch_actions: "⚡", guide_point: "🧭",
+  batch_actions: "⚡", guide_point: "🧭", update_plan: "📋",
   wait: "⏳", go_back: "←", go_forward: "→", reload_page: "↻"
 };
 
@@ -192,11 +197,15 @@ function renderActivity(act) {
     taskStateBadge.textContent =
       status === "running" ? "● Running"
       : status === "waiting" ? "Waiting for you"
+      : status === "paused" ? "⏸ Paused"
       : status === "done" ? "✓ Completed"
       : status === "stopped" ? "■ Stopped"
       : "✗ Error";
+    if (continueBtn) {
+      continueBtn.classList.toggle("hidden", status !== "paused");
+    }
     const step = Number(act.step) || 0;
-    const max = Number(act.maxSteps) || 16;
+    const max = Number(act.maxSteps) || 40;
     taskStepMeta.textContent = act.totalMs
       ? `Step ${step} / ${max} • ${(act.totalMs / 1000).toFixed(1)}s`
       : `Step ${step} / ${max}`;
@@ -214,6 +223,30 @@ function renderActivity(act) {
     confirmText.textContent = act.pendingPrompt.text;
   } else {
     confirmCard.classList.add("hidden");
+  }
+
+  // Live Long-Horizon Checklist Plan
+  if (planCard && act.plan && Array.isArray(act.plan.steps) && act.plan.steps.length) {
+    planCard.classList.remove("hidden");
+    const doneCount = act.plan.steps.filter((s) => s.status === "done").length;
+    planMeta.textContent = `${doneCount} / ${act.plan.steps.length} done`;
+    planGoal.textContent = act.plan.finalGoal ? `Goal: ${act.plan.finalGoal}` : "";
+    planGoal.style.display = act.plan.finalGoal ? "block" : "none";
+    planList.innerHTML = "";
+    const iconMap = { done: "✓", in_progress: "●", blocked: "⚠", pending: "○" };
+    for (const st of act.plan.steps) {
+      const row = document.createElement("div");
+      row.className = `plan-step ${st.status || "pending"}`;
+      const ic = document.createElement("span");
+      ic.textContent = iconMap[st.status] || "○";
+      const lb = document.createElement("span");
+      lb.textContent = st.label;
+      row.appendChild(ic);
+      row.appendChild(lb);
+      planList.appendChild(row);
+    }
+  } else if (planCard) {
+    planCard.classList.add("hidden");
   }
 
   const steps = Array.isArray(act.steps) ? act.steps : [];
@@ -517,6 +550,12 @@ document.querySelectorAll("[data-exec]").forEach((btn) => {
 tabLive.addEventListener("click", () => switchTab("live"));
 tabHistory.addEventListener("click", () => switchTab("history"));
 stopBtn.addEventListener("click", () => chrome.runtime.sendMessage({ type: "trisha:stopAgent" }));
+if (continueBtn) {
+  continueBtn.addEventListener("click", () => {
+    continueBtn.classList.add("hidden");
+    chrome.runtime.sendMessage({ type: "trisha:continueAgent" });
+  });
+}
 settingsBtn.addEventListener("click", () => chrome.runtime.openOptionsPage());
 clearFeedBtn.addEventListener("click", () => chrome.runtime.sendMessage({ type: "trisha:clearActivity" }));
 clearHistoryBtn.addEventListener("click", async () => {

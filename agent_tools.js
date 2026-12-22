@@ -27,7 +27,13 @@ Core rules:
 14. For finding previously visited sites or saved bookmarks ("find my GitHub bookmark", "open yesterday's sheet"), use \`search_bookmarks\` or \`search_history\`.
 15. For YouTube / playing videos or songs: open \`https://www.youtube.com/results?search_query=<words>\` (or \`https://www.youtube.com\`) using \`new_tab\` (when user says "naya tab kholo" / current tab is \`chrome://\` or \`chrome-extension://\`) or \`navigate\`, wait briefly if results haven't rendered yet, then click the matching video title/link to start playback! Never stop at just opening YouTube homepage if the user asked to play something.
 16. For switching Google / Gmail / YouTube email accounts or profiles: click the top-right account avatar/profile button. If the account popup menu does NOT appear in the element list (Google renders it inside an iframe on \`ogs.google.com\`), immediately call \`look\` to inspect the screenshot and use \`click_at\` on the requested email address or "Add another account". If password/2FA is required, call \`ask_user_handoff\`.
-17. **Guide / Dry-Run Modes:** If told you are in \`guide\` mode, use \`guide_point\` to highlight/point at the exact element with a short instruction — never click or mutate! If in \`dry-run\` mode, plan and call actions normally (the executor safely previews them without clicking).`;
+17. **Guide / Dry-Run Modes:** If told you are in \`guide\` mode, use \`guide_point\` to highlight/point at the exact element with a short instruction — never click or mutate! If in \`dry-run\` mode, plan and call actions normally (the executor safely previews them without clicking).
+18. **Long Multi-Step Planning & Completion Discipline (CRITICAL for Google Cloud Console, AWS, Stripe, dashboards, etc.):**
+    - Whenever the user gives 2+ steps or a numbered checklist, **call \`update_plan\` on your VERY FIRST turn** listing every step and the exact \`final_goal\` (including every value/file the user expects back, e.g. Client ID, Client Secret, downloaded JSON).
+    - Keep updating \`update_plan\` as each step becomes \`in_progress\` or \`done\`.
+    - **NEVER call \`finish\` early!** Before calling \`finish\`, check EVERY step in your plan: is every requested step actually completed, and are ALL requested outputs (IDs, secrets, confirmations, downloads) explicitly included in \`finish.reply\`?
+    - On complex consoles (e.g. Google Cloud Console): use the left hamburger/nav menu, search bars, \`scroll\`, and \`read_page\` (especially to copy full Client ID / Client Secret inside popups!). Elements inside open modals/dialogs are prioritized FIRST in snapshots with \`[MODAL]\`.
+    - If a step hits login/2FA/CAPTCHA, call \`ask_user_handoff\` and then **resume the exact remaining steps** — do NOT restart or quit!`;
 
 const GEMINI_TOOLS = [
   {
@@ -355,6 +361,28 @@ const GEMINI_TOOLS = [
         }
       },
       {
+        name: "update_plan",
+        description: "Create or update a persistent step-by-step checklist for multi-step tasks (2+ steps). Shown live in the Side Panel and injected into every turn so no step or final deliverable is ever forgotten.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            final_goal: { type: "STRING", description: "Exact final deliverable(s) requested by the user (e.g. 'Return Client ID, Client Secret & download JSON')" },
+            steps: {
+              type: "ARRAY",
+              items: {
+                type: "OBJECT",
+                properties: {
+                  label: { type: "STRING" },
+                  status: { type: "STRING", enum: ["pending", "in_progress", "done", "blocked"] }
+                },
+                required: ["label", "status"]
+              }
+            }
+          },
+          required: ["final_goal", "steps"]
+        }
+      },
+      {
         name: "finish",
         description: "Finish the task and deliver the final short reply in the same language the user spoke.",
         parameters: {
@@ -382,12 +410,14 @@ function toUrl(target) {
 }
 
 // Executed in the active tab via chrome.scripting.executeScript
-// Walks light DOM + open Shadow DOM (essential for YouTube Web Components, GitHub, Reddit, etc.)
-function pageSnapshotFn(maxElements = 140) {
+// Walks light DOM + open Shadow DOM AND prioritizes open modal dialogs/CDK overlays FIRST
+// so heavy consoles (Google Cloud, AWS, Stripe, YouTube Studio) never clip popup buttons or secrets!
+function pageSnapshotFn(maxElements = 220) {
   const sel =
     'a[href],button,input:not([type=hidden]),textarea,select,summary,' +
-    '[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=radio],' +
-    '[role=combobox],[role=textbox],[role=option],[role=switch],[contenteditable=""],[contenteditable=true],[contenteditable=plaintext-only]';
+    '[role=button],[role=link],[role=tab],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],' +
+    '[role=checkbox],[role=radio],[role=combobox],[role=textbox],[role=option],[role=switch],[role=treeitem],' +
+    'mat-checkbox,mat-option,[contenteditable=""],[contenteditable=true],[contenteditable=plaintext-only]';
 
   function walkRoots(root, fn) {
     fn(root);
@@ -404,14 +434,27 @@ function pageSnapshotFn(maxElements = 140) {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const items = [];
-  const candidates = [];
+  const modalEls = [];
+  const pageEls = [];
+  const seen = new Set();
+
+  function isInModal(el) {
+    return Boolean(el.closest && el.closest('[role="dialog"],dialog[open],[aria-modal="true"],.cdk-overlay-pane,.mat-mdc-dialog-container'));
+  }
+
   walkRoots(document, (root) => {
     if (!root.querySelectorAll) return;
-    for (const el of root.querySelectorAll(sel)) candidates.push(el);
+    for (const el of root.querySelectorAll(sel)) {
+      if (seen.has(el)) continue;
+      seen.add(el);
+      if (isInModal(el)) modalEls.push(el);
+      else pageEls.push(el);
+    }
   });
 
+  const ordered = [...modalEls, ...pageEls];
   let n = 0;
-  for (const el of candidates) {
+  for (const el of ordered) {
     if (el.closest && el.closest("#trisha-agent-root")) continue;
     const r = el.getBoundingClientRect();
     if (r.width < 2 || r.height < 2) continue;
@@ -441,17 +484,18 @@ function pageSnapshotFn(maxElements = 140) {
       const img = el.querySelector && el.querySelector("img[alt]");
       if (img) label = img.alt;
     }
-    label = String(label).replace(/\s+/g, " ").trim().slice(0, 80);
+    label = String(label).replace(/\s+/g, " ").trim().slice(0, 90);
 
     let extra = "";
     const isText =
       tag === "textarea" ||
       (tag === "input" && !["checkbox", "radio", "submit", "button", "file", "range", "color"].includes(type));
     if (isText) {
-      const v = String(el.value || "").slice(0, 40);
+      // Capture up to 140 chars so long IDs/Client IDs aren't cut off!
+      const v = String(el.value || "").slice(0, 140);
       if (v) extra += ` value="${v}"`;
       const ph = el.getAttribute("placeholder");
-      if (ph && ph.trim() !== label) extra += ` placeholder="${ph.slice(0, 40)}"`;
+      if (ph && ph.trim() !== label) extra += ` placeholder="${ph.slice(0, 50)}"`;
     }
     if (type === "checkbox" || type === "radio") extra += el.checked ? " checked" : " unchecked";
     const ac = el.getAttribute("aria-checked");
@@ -463,19 +507,21 @@ function pageSnapshotFn(maxElements = 140) {
     const ae = el.getAttribute("aria-expanded");
     if (ae !== null) extra += ae === "true" ? " expanded" : " collapsed";
     if (tag === "select" && el.selectedOptions && el.selectedOptions.length) {
-      extra += ` selected="${el.selectedOptions[0].text.slice(0, 40)}"`;
+      extra += ` selected="${el.selectedOptions[0].text.slice(0, 50)}"`;
     }
     if (!label && !extra && (role === "link" || role === "div" || role === "span")) continue;
 
     n++;
     el.setAttribute("data-trisha-id", String(n));
-    items.push(`[${n}] ${role} "${label}"${extra}`);
+    const modalTag = isInModal(el) ? "[MODAL] " : "";
+    items.push(`[${n}] ${modalTag}${role} "${label}"${extra}`);
     if (n >= maxElements) break;
   }
 
   return {
     title: document.title,
     url: location.href,
+    hasModal: modalEls.length > 0,
     scrollY: Math.round(window.scrollY),
     scrollMax: Math.max(0, Math.round(document.documentElement.scrollHeight - vh)),
     viewportW: vw,
