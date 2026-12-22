@@ -9,6 +9,7 @@ const modeTyping = document.getElementById("modeTyping");
 const modeAgent = document.getElementById("modeAgent");
 const providerSelect = document.getElementById("providerSelect");
 const safetyToggle = document.getElementById("safetyToggle");
+const quietToggle = document.getElementById("quietToggle");
 const keyBanner = document.getElementById("keyBanner");
 const keyBannerText = document.getElementById("keyBannerText");
 const keyBannerBtn = document.getElementById("keyBannerBtn");
@@ -65,6 +66,7 @@ const SHORTCUTS = [
 
 let currentMode = "typing";
 let safetyMode = "ask";
+let quietMode = true;
 let language = "hi-IN";
 let isRunning = false;
 let isListening = false;
@@ -160,6 +162,12 @@ function renderSafetyBtn() {
   const auto = safetyMode === "auto";
   safetyToggle.classList.toggle("auto", auto);
   safetyToggle.textContent = auto ? "⚡ Auto" : "🛡️ Ask";
+}
+
+function renderQuietBtn() {
+  if (!quietToggle) return;
+  quietToggle.classList.toggle("auto", quietMode);
+  quietToggle.textContent = quietMode ? "🔇 Quiet" : "🔊 Speak";
 }
 
 function renderActivity(act) {
@@ -478,6 +486,13 @@ safetyToggle.addEventListener("click", () => {
   renderSafetyBtn();
   chrome.runtime.sendMessage({ type: "trisha:updateSettings", patch: { safetyMode } });
 });
+if (quietToggle) {
+  quietToggle.addEventListener("click", () => {
+    quietMode = !quietMode;
+    renderQuietBtn();
+    chrome.runtime.sendMessage({ type: "trisha:updateSettings", patch: { quietMode } });
+  });
+}
 tabLive.addEventListener("click", () => switchTab("live"));
 tabHistory.addEventListener("click", () => switchTab("history"));
 stopBtn.addEventListener("click", () => chrome.runtime.sendMessage({ type: "trisha:stopAgent" }));
@@ -521,6 +536,7 @@ chrome.runtime.onMessage.addListener((msg) => {
     if (msg.settings.appMode) updateModeUi(msg.settings.appMode);
     if (msg.settings.llmProvider) providerSelect.value = msg.settings.llmProvider;
     if (msg.settings.safetyMode) { safetyMode = msg.settings.safetyMode; renderSafetyBtn(); }
+    if (typeof msg.settings.quietMode === "boolean") { quietMode = msg.settings.quietMode; renderQuietBtn(); }
     if (msg.settings.language) language = msg.settings.language;
   }
 });
@@ -530,8 +546,10 @@ chrome.runtime.sendMessage({ type: "trisha:getState" }).then((res) => {
     updateModeUi(res.settings.appMode);
     providerSelect.value = res.settings.llmProvider || "gemini";
     safetyMode = res.settings.safetyMode || "ask";
+    quietMode = res.settings.quietMode !== false;
     language = res.settings.language || "hi-IN";
     renderSafetyBtn();
+    renderQuietBtn();
   }
   if (res && res.configuredProviders) {
     configuredProviders = res.configuredProviders;

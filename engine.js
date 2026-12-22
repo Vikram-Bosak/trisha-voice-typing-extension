@@ -145,11 +145,13 @@ function fallbackBrowserSpeak(text) {
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
     u.lang = /[\u0900-\u097F]/.test(text) ? "hi-IN" : state.language || "en-IN";
-    u.rate = 1.03;
-    u.onstart = () => { ttsCooldownUntil = Date.now() + 60000; };
-    u.onend = () => { ttsCooldownUntil = Date.now() + 1500; };
-    u.onerror = () => { ttsCooldownUntil = Date.now() + 800; };
-    ttsCooldownUntil = Date.now() + 1500;
+    u.rate = 1.08;
+    // Cap cooldown safely (max 7s) — Chrome sometimes drops speechSynthesis onend!
+    const estMs = Math.min(7000, Math.max(1800, 1200 + text.length * 60));
+    u.onstart = () => { ttsCooldownUntil = Date.now() + estMs; };
+    u.onend = () => { ttsCooldownUntil = Date.now() + 900; };
+    u.onerror = () => { ttsCooldownUntil = Date.now() + 500; };
+    ttsCooldownUntil = Date.now() + estMs;
     window.speechSynthesis.speak(u);
   } catch {}
 }
@@ -452,10 +454,20 @@ async function startAll() {
         post({ type: "global:ready", ready: false, error: "Allow mic in Trisha Global Mic tab" });
         return;
       }
+      // Recover cleanly from transient Chrome network/audio glitches so mic NEVER stays dead!
+      if (ev.error === "network" || ev.error === "audio-capture") {
+        recRunning = false;
+        clearTimeout(restartTimer);
+        restartTimer = setTimeout(() => {
+          if (state.enabled && !state.muted && !sidePanelMicActive) startAll();
+        }, 700);
+        return;
+      }
       setStatus(`Speech warning: ${ev.error}`, "err");
     };
 
     recognition.onend = () => {
+      micActive = false;
       if (recRunning && state.enabled && !state.muted) {
         restartTimer = setTimeout(() => {
           if (!recRunning || !state.enabled || state.muted) return;
@@ -465,10 +477,9 @@ async function startAll() {
             recRunning = false;
             startAll();
           }
-        }, 180);
+        }, 160);
       } else {
         recRunning = false;
-        micActive = false;
       }
     };
 
@@ -478,6 +489,14 @@ async function startAll() {
     setStatus(`Start error: ${(e && e.message) || e}`, "err");
   }
 }
+
+// Keep-alive watchdog: guarantees always-on mic auto-restarts if Chrome ever silently stops it!
+setInterval(() => {
+  if (!state.enabled || state.muted || sidePanelMicActive) return;
+  if (!recRunning && mediaStream) {
+    startAll();
+  }
+}, 2500);
 
 startBtn.addEventListener("click", () => startAll());
 muteBtn.addEventListener("click", () => {

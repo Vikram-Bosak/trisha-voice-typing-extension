@@ -8,6 +8,7 @@ let agentRunning = false;
 let agentStopRequested = false;
 let agentRunSeq = 0;
 let agentAbortController = null;
+let agentLockedTabId = null; // Dual-cursor lock: keeps working on Trisha's own tab even if user clicks elsewhere!
 let agentPendingConfirm = null;
 let agentAttachedTabs = new Map();
 let agentModelCache = { tag: "", model: "" };
@@ -125,6 +126,16 @@ function agentIsProtectedTab(tab) {
 }
 
 async function agentActiveTab() {
+  // Dual-cursor guarantee: while a task is running, stay pinned to Trisha's own working tab
+  // so grabbing your physical mouse or clicking another tab NEVER hijacks or stops Trisha!
+  if (agentRunning && typeof agentLockedTabId === "number") {
+    try {
+      const locked = await chrome.tabs.get(agentLockedTabId);
+      if (locked && !agentIsProtectedTab(locked)) return locked;
+    } catch {
+      agentLockedTabId = null;
+    }
+  }
   const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   if (active && !agentIsProtectedTab(active)) return active;
   // Never overwrite our own engine.html / options.html / sidepanel.html tabs!
@@ -137,23 +148,23 @@ async function agentActiveTab() {
   return globalWeb.find((t) => t.active) || globalWeb[0] || null;
 }
 
-async function agentWaitLoad(tabId, timeoutMs = 9000) {
+async function agentWaitLoad(tabId, timeoutMs = 8000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     if (agentStopRequested) return;
     try {
       const tab = await chrome.tabs.get(tabId);
       if (tab.status === "complete") {
-        // Give modern SPAs (YouTube, Gmail, X, etc.) a brief moment to hydrate DOM
+        // Brief SPA settle for YouTube/Gmail/X hydration without slowing down real-time feel
         if (/^https?:\/\//i.test(tab.url || "")) {
-          await new Promise((r) => setTimeout(r, 750));
+          await new Promise((r) => setTimeout(r, 400));
         }
         return;
       }
     } catch {
       return;
     }
-    await new Promise((r) => setTimeout(r, 250));
+    await new Promise((r) => setTimeout(r, 180));
   }
 }
 
@@ -322,7 +333,7 @@ async function agentMouseClick(tabId, x, y, label = "Click") {
     const cx = sx + (x - sx) * ease;
     const cy = sy + (y - sy) * ease;
     await agentCdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", x: cx, y: cy });
-    await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 12));
   }
   agentLastMouse = { x, y };
   await agentCdp(tabId, "Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
@@ -507,9 +518,10 @@ async function agentExecTool(name, args, hooks) {
       const { tabs: allOpen } = await agentGetTabs();
       const existingMatch = findMatchingOpenTab(allOpen, args.target);
       if (existingMatch) {
+        agentLockedTabId = existingMatch.id;
         await chrome.tabs.update(existingMatch.id, { active: true });
         await chrome.windows.update(existingMatch.windowId, { focused: true });
-        await new Promise((r) => setTimeout(r, 250));
+        await new Promise((r) => setTimeout(r, 220));
         if (agentIsScriptable(existingMatch.url)) {
           await agentShowCursorRipple(existingMatch.id, 340, 220, "arrive", `Switched: ${(existingMatch.title || "").slice(0, 18)}`);
         }
@@ -517,10 +529,12 @@ async function agentExecTool(name, args, hooks) {
       }
       if (tabId == null || agentIsProtectedTab(activeTab) || !/^https?:\/\//i.test(activeTab.url || "")) {
         const c = await chrome.tabs.create({ url, active: true });
+        agentLockedTabId = c.id;
         if (hooks.useAgentTabGroup) await agentAddTabToGroup(c.id, true);
         await agentWaitLoad(c.id);
         return { result: `Opened ${url} in a new tab.` };
       }
+      agentLockedTabId = tabId;
       await chrome.tabs.update(tabId, { url, active: true });
       await agentWaitLoad(tabId);
       return { result: `Navigated to ${url}` };
@@ -556,7 +570,7 @@ async function agentExecTool(name, args, hooks) {
           args: [args.id]
         });
       }
-      await new Promise((r) => setTimeout(r, 650));
+      await new Promise((r) => setTimeout(r, 380));
       return { result: `Clicked [${args.id}] "${String(box.label).trim()}"` };
     }
     case "click_at": {
@@ -582,7 +596,7 @@ async function agentExecTool(name, args, hooks) {
         await agentCdp(tabId, "Input.insertText", { text });
         if (args.press_enter) {
           await agentDispatchKey(tabId, "Enter");
-          await new Promise((r) => setTimeout(r, 850));
+          await new Promise((r) => setTimeout(r, 500));
         }
       } catch {
         await chrome.scripting.executeScript({
@@ -702,9 +716,10 @@ async function agentExecTool(name, args, hooks) {
         const { tabs: allOpen } = await agentGetTabs();
         const existingMatch = findMatchingOpenTab(allOpen, args.target);
         if (existingMatch) {
+          agentLockedTabId = existingMatch.id;
           await chrome.tabs.update(existingMatch.id, { active: true });
           await chrome.windows.update(existingMatch.windowId, { focused: true });
-          await new Promise((r) => setTimeout(r, 250));
+          await new Promise((r) => setTimeout(r, 220));
           if (agentIsScriptable(existingMatch.url)) {
             await agentShowCursorRipple(existingMatch.id, 340, 220, "arrive", `Switched: ${(existingMatch.title || "").slice(0, 18)}`);
           }
@@ -712,6 +727,7 @@ async function agentExecTool(name, args, hooks) {
         }
       }
       const c = await chrome.tabs.create({ url, active: true });
+      agentLockedTabId = c.id;
       if (hooks.useAgentTabGroup) await agentAddTabToGroup(c.id, true);
       if (args.target) await agentWaitLoad(c.id);
       return { result: `Opened new tab at ${url}` };
@@ -847,9 +863,10 @@ async function agentExecTool(name, args, hooks) {
       const { tabs } = await agentGetTabs();
       const t = tabs[Number(args.index)];
       if (!t) return { error: `No tab at index ${args.index}` };
+      agentLockedTabId = t.id;
       await chrome.tabs.update(t.id, { active: true });
       await chrome.windows.update(t.windowId, { focused: true });
-      await new Promise((r) => setTimeout(r, 260));
+      await new Promise((r) => setTimeout(r, 220));
       if (agentIsScriptable(t.url)) {
         await agentShowCursorRipple(t.id, 360, 220, "arrive", "Switched here");
       }
@@ -1079,6 +1096,9 @@ async function runTrishaBrowserAgent(commandText, opts, hooks) {
 
   agentRunning = true;
   agentStopRequested = false;
+  // Lock onto the initial working tab so user's mouse clicks elsewhere never hijack this task!
+  const startTab = await agentActiveTab();
+  agentLockedTabId = startTab ? startTab.id : null;
   hooks.onStatus("typing", "Working…", `You: ${cmd}`);
   const sessionRecord = {
     id: Date.now(),
@@ -1262,6 +1282,7 @@ async function runTrishaBrowserAgent(commandText, opts, hooks) {
   } finally {
     if (myRunId === agentRunSeq) {
       agentRunning = false;
+      agentLockedTabId = null;
       agentAbortController = null;
     }
   }

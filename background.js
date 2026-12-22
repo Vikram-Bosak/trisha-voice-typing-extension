@@ -29,6 +29,7 @@ const DEFAULTS = {
   copyMode: "session", // "session" | "phrase"
   confirmRisky: true,
   speakReplies: true,
+  quietMode: true, // Action-First Operator mode (like Skydive): talk less, execute more!
   requireWakeWord: false, // Default OFF in Switch 2 so every spoken command runs immediately!
   geminiVoice: "Kore",    // Natural Gemini TTS voice (same default as trisha-voice-agent)
   voiceStyle: "Speak warmly and naturally in Hindi or English matching the message",
@@ -218,6 +219,7 @@ function sanitizeForContent(s) {
     appMode: s.appMode || "typing",
     confirmRisky: s.confirmRisky !== false,
     speakReplies: s.speakReplies !== false,
+    quietMode: s.quietMode !== false,
     requireWakeWord: Boolean(s.requireWakeWord),
     geminiVoice: s.geminiVoice || "Kore",
     voiceStyle: s.voiceStyle || "",
@@ -534,8 +536,11 @@ async function dispatchAgentCommand(command, extraOpts = {}) {
         activityState.reply = reply;
         activityState.pendingPrompt = null;
         emitActivity();
-        pushPill("typing", "Trisha", reply, { lingerMs: Math.min(16000, Math.max(4500, 3500 + reply.length * 50)) });
-        speakViaEngine(reply);
+        pushPill("typing", "Trisha", reply, { lingerMs: Math.min(10000, Math.max(3000, 2200 + reply.length * 40)) });
+        // Action-First Quiet Mode: don't chatter long paragraphs out loud — stay fast & silent!
+        if (!settings.quietMode) {
+          speakViaEngine(reply);
+        }
         updateBadge();
       },
       copyText: (tabId, text) => {
@@ -727,13 +732,14 @@ async function openOrFocusGlobalMicTab() {
         try { await chrome.tabs.remove(extra.id); } catch {}
       }
     }
-    await chrome.tabs.update(globalMicTabId, { pinned: true, active: !globalMicReady });
+    await chrome.tabs.update(globalMicTabId, { pinned: true, autoDiscardable: false, active: !globalMicReady });
     syncGlobalMic();
     return globalMicTabId;
   }
 
   const tab = await chrome.tabs.create({ url: ENGINE_URL, pinned: true, active: true });
   globalMicTabId = tab.id;
+  try { await chrome.tabs.update(tab.id, { autoDiscardable: false }); } catch {}
   updateBadge();
   return globalMicTabId;
 }
