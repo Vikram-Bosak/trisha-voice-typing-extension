@@ -1,0 +1,140 @@
+const orbCanvas = document.getElementById("orb");
+const orbCtx = orbCanvas.getContext("2d");
+const enabledToggle = document.getElementById("enabledToggle");
+const muteBtn = document.getElementById("muteBtn");
+const muteLabel = document.getElementById("muteLabel");
+const statusText = document.getElementById("statusText");
+const engineSelect = document.getElementById("engineSelect");
+const langSelect = document.getElementById("langSelect");
+const langRow = document.getElementById("langRow");
+const hintBox = document.getElementById("hintBox");
+const optionsBtn = document.getElementById("optionsBtn");
+
+const orbImg = new Image();
+let orbLoaded = false;
+orbImg.onload = () => { orbLoaded = true; };
+orbImg.src = chrome.runtime.getURL("assets/orb.png");
+
+let state = {
+  enabled: true,
+  muted: false,
+  engine: "webspeech",
+  language: "hi-IN",
+  hasGeminiKey: false
+};
+let focusActive = false;
+let tSec = 0;
+let lastTs = 0;
+
+function hexToRgba(hex, alpha) {
+  const h = hex.replace("#", "");
+  return `rgba(${parseInt(h.slice(0, 2), 16)}, ${parseInt(h.slice(2, 4), 16)}, ${parseInt(h.slice(4, 6), 16)}, ${alpha})`;
+}
+
+function drawMiniOrb(ts) {
+  if (!lastTs) lastTs = ts;
+  const dt = Math.min(0.08, (ts - lastTs) / 1000);
+  lastTs = ts;
+  tSec += dt;
+
+  const W = 88;
+  const cx = W / 2;
+  const cy = W / 2;
+  const rad = 28;
+  orbCtx.clearRect(0, 0, W, W);
+
+  const t = tSec % 1.15;
+  const beat = Math.exp(-Math.pow((t - 0.10) / 0.06, 2)) + 0.6 * Math.exp(-Math.pow((t - 0.32) / 0.07, 2));
+
+  let glow = "#4F46E5";
+  let pulse = 1 + 0.05 * beat;
+  let glowA = (70 + 115 * beat) / 255;
+  let dim = false;
+
+  if (!state.enabled) {
+    glow = "#4B5563";
+    pulse = 1;
+    glowA = 0.2;
+    dim = true;
+  } else if (state.muted) {
+    glow = "#64748B";
+    pulse = 1;
+    glowA = 0.25;
+    dim = true;
+  } else if (focusActive) {
+    glow = "#DC2626";
+    pulse = 1 + 0.06 * Math.sin(tSec * 6);
+    glowA = 0.62;
+  }
+
+  const grad = orbCtx.createRadialGradient(cx, cy, rad * 0.4, cx, cy, rad * 1.48 * pulse);
+  grad.addColorStop(0.45, hexToRgba(glow, glowA));
+  grad.addColorStop(1, hexToRgba(glow, 0));
+  orbCtx.fillStyle = grad;
+  orbCtx.beginPath();
+  orbCtx.arc(cx, cy, rad * 1.48 * pulse, 0, Math.PI * 2);
+  orbCtx.fill();
+
+  const size = rad * 2 * pulse;
+  orbCtx.save();
+  orbCtx.beginPath();
+  orbCtx.arc(cx, cy, size / 2, 0, Math.PI * 2);
+  orbCtx.clip();
+  if (dim) orbCtx.globalAlpha = 0.45;
+  if (orbLoaded) {
+    orbCtx.drawImage(orbImg, cx - size / 2, cy - size / 2, size, size);
+  }
+  orbCtx.restore();
+
+  requestAnimationFrame(drawMiniOrb);
+}
+
+function render() {
+  enabledToggle.checked = Boolean(state.enabled);
+  muteBtn.disabled = !state.enabled;
+  muteBtn.classList.toggle("muted", Boolean(state.muted));
+  muteLabel.textContent = state.muted ? "Mic Muted (Click to Unmute)" : "Mic Active (Click to Mute)";
+  engineSelect.value = state.engine || "webspeech";
+  langSelect.value = state.language || "hi-IN";
+  langRow.style.display = state.engine === "gemini" ? "none" : "flex";
+
+  if (!state.enabled) {
+    statusText.textContent = "Off";
+  } else if (state.muted) {
+    statusText.textContent = "Mic Muted";
+  } else if (focusActive) {
+    statusText.textContent = "Listening & typing at cursor…";
+  } else {
+    statusText.textContent = "Always On — waiting for typing box";
+  }
+
+  if (state.engine === "gemini" && !state.hasGeminiKey) {
+    hintBox.textContent = "Gemini Live ke liye Settings me apni Gemini API key dalein aur mic allow karein.";
+    hintBox.classList.remove("hidden");
+  } else {
+    hintBox.classList.add("hidden");
+  }
+}
+
+async function refresh() {
+  const res = await chrome.runtime.sendMessage({ type: "trisha:getState" });
+  if (res && res.settings) {
+    state = res.settings;
+    focusActive = Boolean(res.focusActive);
+    render();
+  }
+}
+
+async function patch(data) {
+  await chrome.runtime.sendMessage({ type: "trisha:updateSettings", patch: data });
+  await refresh();
+}
+
+enabledToggle.addEventListener("change", () => patch({ enabled: enabledToggle.checked }));
+muteBtn.addEventListener("click", () => patch({ muted: !state.muted }));
+engineSelect.addEventListener("change", () => patch({ engine: engineSelect.value }));
+langSelect.addEventListener("change", () => patch({ language: langSelect.value }));
+optionsBtn.addEventListener("click", () => chrome.runtime.openOptionsPage());
+
+refresh();
+requestAnimationFrame(drawMiniOrb);

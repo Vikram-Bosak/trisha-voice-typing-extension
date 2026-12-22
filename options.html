@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8">
+  <title>Trisha Voice Typing — Settings</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <canvas id="previewOrb" width="120" height="120"></canvas>
+      <div>
+        <h1>Trisha Voice Typing</h1>
+        <p class="subtitle">हमेशा ऑन रहने वाला वॉइस टाइपिंग एक्सटेंशन — सिर्फ़ टाइपिंग कर्सर वाले बॉक्स में ही टाइप करता है।</p>
+      </div>
+    </header>
+
+    <section class="card">
+      <h2>1. Microphone Permission &amp; Test</h2>
+      <p class="desc">Gemini Live (एक ही परमानेंट माइक स्ट्रीम — सभी वेबसाइट पर बिना बार-बार पूछे) के लिए एक बार यहाँ से माइक Allow करें।</p>
+      <div class="mic-row">
+        <button id="grantMicBtn" class="btn primary" type="button">Grant / Test Microphone</button>
+        <span id="micStatus" class="badge">Not tested</span>
+      </div>
+      <div class="meter-wrap">
+        <div id="meterBar" class="meter-bar"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>2. Voice Engine</h2>
+      <div class="form-row">
+        <label for="engine">Listening Engine</label>
+        <select id="engine">
+          <option value="webspeech">Free Web Speech API (No API key needed)</option>
+          <option value="gemini">Gemini Live (Trisha Engine — Hindi / English / Hinglish)</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label for="language">Language (Web Speech mode)</label>
+        <select id="language">
+          <option value="hi-IN">Hindi (hi-IN)</option>
+          <option value="en-IN">English India (en-IN)</option>
+          <option value="en-US">English US (en-US)</option>
+          <option value="auto">Browser Auto</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label for="geminiApiKey">Gemini API Key <span class="hint-inline">(stored locally only)</span></label>
+        <input id="geminiApiKey" type="password" placeholder="AIza... (optional, only for Gemini Live)">
+      </div>
+      <div class="form-row">
+        <label for="geminiModel">Gemini Live Model</label>
+        <input id="geminiModel" type="text" placeholder="auto">
+      </div>
+      <div class="form-row">
+        <label for="endSilenceMs">End-of-speech pause (ms)</label>
+        <input id="endSilenceMs" type="number" min="300" max="3000" step="50">
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>3. Orb Animation &amp; Typing Behavior</h2>
+      <div class="form-row">
+        <label for="orbPosition">Orb Position</label>
+        <select id="orbPosition">
+          <option value="top">Top Center (like Trisha)</option>
+          <option value="corner">Bottom Right Corner</option>
+          <option value="custom">Custom (Dragged)</option>
+        </select>
+      </div>
+      <label class="check-row">
+        <input type="checkbox" id="showText">
+        <span>Show live caption ("You: ...") inside the floating pill</span>
+      </label>
+      <label class="check-row">
+        <input type="checkbox" id="autoSpace">
+        <span>Auto-add space between dictated phrases</span>
+      </label>
+      <label class="check-row">
+        <input type="checkbox" id="voicePunctuation">
+        <span>Voice punctuation ("new line", "नई लाइन", "comma", "full stop", "पूर्ण विराम", "question mark")</span>
+      </label>
+      <label class="check-row">
+        <input type="checkbox" id="ambientLevel">
+        <span>Animate equalizer bars continuously even before clicking a box (Gemini Live mode)</span>
+      </label>
+      <div class="form-row column">
+        <label for="customVocab">Custom Names / Vocabulary (comma separated)</label>
+        <input id="customVocab" type="text" placeholder="e.g. Vikram, Trisha, Antigravity">
+      </div>
+    </section>
+
+    <section class="card compact">
+      <h2>Keyboard Shortcuts</h2>
+      <ul class="shortcuts">
+        <li><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>V</kbd> — Turn Extension On / Off</li>
+        <li><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>M</kbd> — Mute / Unmute Microphone</li>
+      </ul>
+      <p class="desc small">Shortcuts बदलना हो तो Chrome में <code>chrome://extensions/shortcuts</code> खोलें।</p>
+    </section>
+
+    <div class="save-bar">
+      <button id="saveBtn" class="btn primary" type="button">Save Settings</button>
+      <span id="saveMsg" class="save-msg"></span>
+    </div>
+  </div>
+  <script src="options.js"></script>
+</body>
+</html>

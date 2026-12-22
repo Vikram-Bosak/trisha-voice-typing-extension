@@ -1,0 +1,194 @@
+// Interactive Trisha Orb Preview on GitHub Pages (exact port of vani/overlay.py)
+const canvas = document.getElementById("orbCanvas");
+const ctx = canvas.getContext("2d");
+const demoPill = document.getElementById("demoPill");
+const pillLabel = document.getElementById("pillLabel");
+const pillStop = document.getElementById("pillStop");
+const modeCaption = document.getElementById("modeCaption");
+const modeBtns = document.querySelectorAll(".mode-btn");
+const sandboxInput = document.getElementById("sandboxInput");
+const demoFocusBadge = document.getElementById("demoFocusBadge");
+const copyExtUrl = document.getElementById("copyExtUrl");
+
+const GLOW_HEX = {
+  idle: "#4F46E5",
+  listening: "#DC2626",
+  typing: "#2563EB",
+  muted: "#64748B"
+};
+
+const CAPTIONS = {
+  idle: "Idle Mode — Lub-dub heartbeat blink while waiting for a typing box",
+  listening: "Listening Mode — Red glow + 28 voice-reactive equalizer bars",
+  typing: "Typing Mode — Inserting real-time text directly at the blinking cursor",
+  muted: "Muted Mode — Mic is off; click the orb or press Alt+Shift+M to unmute"
+};
+
+const LABELS = {
+  idle: "",
+  listening: "Listening…",
+  typing: "Typing…",
+  muted: "Mic muted"
+};
+
+const orbImg = new Image();
+let orbLoaded = false;
+orbImg.onload = () => { orbLoaded = true; };
+orbImg.src = "./assets/orb.png";
+
+let mode = "idle";
+let phase = 0;
+let tSec = 0;
+let level = 0;
+let lastTs = 0;
+
+function hexToRgba(hex, alpha) {
+  const h = hex.replace("#", "");
+  const r = parseInt(h.slice(0, 2), 16);
+  const g = parseInt(h.slice(2, 4), 16);
+  const b = parseInt(h.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, alpha))})`;
+}
+
+function stopIconSvg(isMuted) {
+  if (isMuted) {
+    return `<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <path d="M2 2l12 12"/><path d="M8 2a2.5 2.5 0 0 1 2.5 2.5V7"/>
+      <path d="M5.5 6.5v1a2.5 2.5 0 0 0 4.2 1.8"/><path d="M8 11.5v2.5"/>
+    </svg>`;
+  }
+  return `<svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor">
+    <rect x="4" y="4" width="8" height="8" rx="1.8"/>
+  </svg>`;
+}
+
+function setMode(next) {
+  mode = next in GLOW_HEX ? next : "idle";
+  demoPill.classList.toggle("compact", mode === "idle");
+  pillLabel.textContent = LABELS[mode];
+  pillStop.classList.toggle("muted", mode === "muted");
+  pillStop.innerHTML = stopIconSvg(mode === "muted");
+  modeCaption.textContent = CAPTIONS[mode];
+  modeBtns.forEach((btn) => btn.classList.toggle("active", btn.dataset.mode === mode));
+}
+
+function frame(ts) {
+  if (!lastTs) lastTs = ts;
+  const dt = Math.min(0.08, (ts - lastTs) / 1000);
+  lastTs = ts;
+  phase = (phase + dt * 2.4) % (Math.PI * 2);
+  tSec += dt;
+
+  // Simulated voice bounce for Listening preview
+  if (mode === "listening") {
+    const sim = 0.25 + 0.55 * Math.pow(Math.abs(Math.sin(tSec * 3.1) * Math.cos(tSec * 1.3)), 0.7);
+    level = Math.max(sim, level * 0.85);
+  } else {
+    level *= 0.85;
+  }
+
+  const SIZE = 128;
+  const cx = SIZE / 2;
+  const cy = SIZE / 2;
+  const rad = 40;
+  ctx.clearRect(0, 0, SIZE, SIZE);
+
+  const t = tSec % 1.15;
+  const beat = Math.exp(-Math.pow((t - 0.10) / 0.06, 2)) + 0.6 * Math.exp(-Math.pow((t - 0.32) / 0.07, 2));
+
+  let pulse = 1.0;
+  let glowA = 0.45;
+  if (mode === "idle") {
+    pulse = 1.0 + 0.055 * beat;
+    glowA = (70 + 125 * beat) / 255;
+  } else if (mode === "listening") {
+    pulse = 1.0 + 0.04 * Math.sin(phase * 2) + 0.10 * level;
+    glowA = (120 + 135 * level) / 255;
+  } else if (mode === "muted") {
+    pulse = 1.0 + 0.015 * Math.sin(phase);
+    glowA = 0.25;
+  } else {
+    pulse = 1.0 + 0.05 * Math.sin(phase);
+    glowA = 0.55;
+  }
+
+  const glowHex = GLOW_HEX[mode];
+  const glowR = rad * 1.48 * pulse;
+  const grad = ctx.createRadialGradient(cx, cy, rad * 0.4, cx, cy, glowR);
+  grad.addColorStop(0.45, hexToRgba(glowHex, glowA));
+  grad.addColorStop(1.0, hexToRgba(glowHex, 0));
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, glowR, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 28 radial equalizer bars
+  if (mode === "listening" || level > 0.06) {
+    const bars = 28;
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.88)";
+    ctx.lineWidth = 2.8;
+    ctx.lineCap = "round";
+    for (let i = 0; i < bars; i++) {
+      const a = (Math.PI * 2 * i) / bars;
+      const wobble = 0.5 + 0.5 * Math.sin(i * 1.9 + phase * 4);
+      const ln = 2.8 + (4 + 10 * level) * wobble * (0.35 + level);
+      const r0 = rad * pulse + 3;
+      ctx.beginPath();
+      ctx.moveTo(cx + r0 * Math.cos(a), cy + r0 * Math.sin(a));
+      ctx.lineTo(cx + (r0 + ln) * Math.cos(a), cy + (r0 + ln) * Math.sin(a));
+      ctx.stroke();
+    }
+  }
+
+  const drawSize = rad * 2 * pulse;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, drawSize / 2, 0, Math.PI * 2);
+  ctx.clip();
+  if (mode === "muted") ctx.globalAlpha = 0.48;
+  if (orbLoaded) {
+    ctx.drawImage(orbImg, cx - drawSize / 2, cy - drawSize / 2, drawSize, drawSize);
+  }
+  ctx.restore();
+
+  if (mode === "muted") {
+    ctx.save();
+    ctx.strokeStyle = "#EF4444";
+    ctx.lineWidth = 4;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(cx - 14, cy - 14);
+    ctx.lineTo(cx + 14, cy + 14);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  requestAnimationFrame(frame);
+}
+
+modeBtns.forEach((btn) => {
+  btn.addEventListener("click", () => setMode(btn.dataset.mode));
+});
+
+sandboxInput.addEventListener("focus", () => {
+  demoFocusBadge.textContent = "Cursor active inside box — Listening mode ON";
+  demoFocusBadge.classList.add("active");
+  setMode("listening");
+});
+
+sandboxInput.addEventListener("blur", () => {
+  demoFocusBadge.textContent = "Cursor outside — Not typing";
+  demoFocusBadge.classList.remove("active");
+  setMode("idle");
+});
+
+copyExtUrl.addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText("chrome://extensions");
+    copyExtUrl.textContent = "Copied ✓";
+    setTimeout(() => { copyExtUrl.textContent = "Copy"; }, 1800);
+  } catch {}
+});
+
+setMode("idle");
+requestAnimationFrame(frame);

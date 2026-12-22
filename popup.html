@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8">
+  <title>Trisha Voice Typing</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="card">
+    <div class="top">
+      <div class="brand">
+        <canvas id="orb" width="88" height="88"></canvas>
+        <div>
+          <h1>Trisha Voice Typing</h1>
+          <p id="statusText" class="status">Ready — click any typing box</p>
+        </div>
+      </div>
+      <label class="switch" title="Always-On Master Toggle (Alt+Shift+V)">
+        <input type="checkbox" id="enabledToggle">
+        <span class="slider"></span>
+      </label>
+    </div>
+
+    <div class="controls">
+      <button id="muteBtn" class="btn-mute" type="button">
+        <span id="muteIcon" class="dot"></span>
+        <span id="muteLabel">Mic Active</span>
+      </button>
+    </div>
+
+    <div class="field-row">
+      <label for="engineSelect">Engine</label>
+      <select id="engineSelect">
+        <option value="webspeech">Free Web Speech</option>
+        <option value="gemini">Gemini Live (Multilingual)</option>
+      </select>
+    </div>
+
+    <div class="field-row" id="langRow">
+      <label for="langSelect">Language</label>
+      <select id="langSelect">
+        <option value="hi-IN">Hindi (हिन्दी)</option>
+        <option value="en-IN">English (India)</option>
+        <option value="en-US">English (US)</option>
+        <option value="auto">Auto (Browser)</option>
+      </select>
+    </div>
+
+    <div id="hintBox" class="hint hidden"></div>
+
+    <div class="footer">
+      <button id="optionsBtn" class="btn-link" type="button">⚙ Settings &amp; Mic Setup</button>
+      <span class="shortcut">Alt+Shift+V / M</span>
+    </div>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>
