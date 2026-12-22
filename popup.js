@@ -7,6 +7,7 @@ const modeTypingBtn = document.getElementById("modeTypingBtn");
 const modeAgentBtn = document.getElementById("modeAgentBtn");
 const agentCmdForm = document.getElementById("agentCmdForm");
 const agentCmdInput = document.getElementById("agentCmdInput");
+const workflowBar = document.getElementById("workflowBar");
 const globalMicBtn = document.getElementById("globalMicBtn");
 const statusText = document.getElementById("statusText");
 const engineSelect = document.getElementById("engineSelect");
@@ -146,6 +147,28 @@ function render() {
   modeTypingBtn.classList.toggle("active", !isAgent);
   modeAgentBtn.classList.toggle("active", isAgent);
   agentCmdForm.classList.toggle("hidden", !isAgent);
+  workflowBar.classList.toggle("hidden", !isAgent);
+  if (isAgent) {
+    workflowBar.innerHTML = "";
+    const wfs = Array.isArray(state.savedWorkflows) && state.savedWorkflows.length
+      ? state.savedWorkflows
+      : [
+          { name: "Morning Check", command: "Naye tab mein Gmail aur GitHub dono kholo" },
+          { name: "Summarize Tabs", command: "Sabhi open web tabs ko compile karke main points Hindi mein batao" }
+        ];
+    for (const wf of wfs) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "wf-chip";
+      btn.textContent = `▶ ${wf.name}`;
+      btn.title = wf.command;
+      btn.addEventListener("click", async () => {
+        await chrome.runtime.sendMessage({ type: "trisha:runAgentCommand", text: wf.command });
+        window.close();
+      });
+      workflowBar.appendChild(btn);
+    }
+  }
 
   if (!state.enabled) {
     statusText.textContent = "Off";

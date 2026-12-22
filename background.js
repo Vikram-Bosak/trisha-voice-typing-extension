@@ -25,7 +25,12 @@ const DEFAULTS = {
   copyMode: "session", // "session" | "phrase"
   confirmRisky: true,
   speakReplies: true,
-  maxSteps: 16
+  maxSteps: 16,
+  useAgentTabGroup: true,
+  savedWorkflows: [
+    { name: "Morning Check", command: "Naye tab mein Gmail aur GitHub dono kholo" },
+    { name: "Summarize Tabs", command: "Sabhi open web tabs ko compile karke main points Hindi mein batao" }
+  ]
 };
 
 const OFFSCREEN_URL = "offscreen.html";
@@ -240,7 +245,8 @@ async function dispatchAgentCommand(command) {
       apiKey,
       model: settings.geminiModel || "auto",
       maxSteps: settings.maxSteps || 16,
-      confirmRisky: settings.confirmRisky !== false
+      confirmRisky: settings.confirmRisky !== false,
+      useAgentTabGroup: settings.useAgentTabGroup !== false
     },
     {
       onStatus: (mode, text, detail) => {
@@ -274,6 +280,27 @@ async function dispatchAgentCommand(command) {
               fn(false);
             }
           }, 45000);
+        });
+      },
+      askHandoff: async (tabId, message) => {
+        agentAskingQuestion = true;
+        pushPill("warning", "Your turn (Login/CAPTCHA)", message, { confirmButtons: true });
+        if (settings.speakReplies && globalMicTabId != null) {
+          chrome.tabs.sendMessage(globalMicTabId, { type: "global:speak", text: message }).catch(() => {});
+        }
+        return new Promise((resolve) => {
+          agentPendingConfirm = (allow) => {
+            agentAskingQuestion = false;
+            pushPill("typing", allow ? "Resuming…" : "Cancelled", "");
+            resolve(allow);
+          };
+          setTimeout(() => {
+            if (agentPendingConfirm) {
+              const fn = agentPendingConfirm;
+              agentPendingConfirm = null;
+              fn(false);
+            }
+          }, 120000);
         });
       }
     }
@@ -604,6 +631,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       lastError = "";
       sendResponse({ ok: true, settings: s });
     });
+    return true;
+  }
+
+  if (msg.type === "trisha:getSessions") {
+    chrome.storage.local.get("agentSessions").then((s) => {
+      sendResponse({ sessions: Array.isArray(s.agentSessions) ? s.agentSessions : [] });
+    });
+    return true;
+  }
+
+  if (msg.type === "trisha:clearSessions") {
+    chrome.storage.local.set({ agentSessions: [] }).then(() => sendResponse({ ok: true }));
     return true;
   }
 

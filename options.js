@@ -14,8 +14,13 @@ const fields = {
   customVocab: document.getElementById("customVocab"),
   maxSteps: document.getElementById("maxSteps"),
   confirmRisky: document.getElementById("confirmRisky"),
-  speakReplies: document.getElementById("speakReplies")
+  speakReplies: document.getElementById("speakReplies"),
+  useAgentTabGroup: document.getElementById("useAgentTabGroup")
 };
+
+const refreshSessionsBtn = document.getElementById("refreshSessionsBtn");
+const clearSessionsBtn = document.getElementById("clearSessionsBtn");
+const sessionsList = document.getElementById("sessionsList");
 
 const grantMicBtn = document.getElementById("grantMicBtn");
 const micStatus = document.getElementById("micStatus");
@@ -118,7 +123,53 @@ async function load() {
   fields.maxSteps.value = s.maxSteps || 16;
   fields.confirmRisky.checked = s.confirmRisky !== false;
   fields.speakReplies.checked = s.speakReplies !== false;
+  fields.useAgentTabGroup.checked = s.useAgentTabGroup !== false;
+  loadSessions();
 }
+
+async function loadSessions() {
+  try {
+    const res = await chrome.runtime.sendMessage({ type: "trisha:getSessions" });
+    const list = (res && res.sessions) || [];
+    if (!list.length) {
+      sessionsList.textContent = "No agent sessions recorded yet.";
+      return;
+    }
+    sessionsList.innerHTML = "";
+    for (const s of list) {
+      const box = document.createElement("div");
+      box.style.cssText = "padding:10px;border:1px solid rgba(255,255,255,0.1);border-radius:10px;margin-top:8px;background:rgba(255,255,255,0.03);";
+      const head = document.createElement("div");
+      head.style.cssText = "display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:600;color:#e5e7eb;";
+      head.textContent = `${s.command} (${s.status})`;
+      const rerun = document.createElement("button");
+      rerun.type = "button";
+      rerun.className = "btn secondary";
+      rerun.style.cssText = "padding:3px 10px;font-size:11px;";
+      rerun.textContent = "↻ Replay";
+      rerun.addEventListener("click", () => {
+        chrome.runtime.sendMessage({ type: "trisha:runAgentCommand", text: s.command }).catch(() => {});
+      });
+      head.appendChild(rerun);
+      const meta = document.createElement("div");
+      meta.style.cssText = "font-size:11px;color:#9ca3af;margin-top:3px;";
+      meta.textContent = `${s.time} • ${(s.steps || []).map((st) => st.tool).join(" → ") || "direct reply"}`;
+      const rep = document.createElement("div");
+      rep.style.cssText = "font-size:12px;color:#a7f3d0;margin-top:4px;";
+      rep.textContent = s.reply || "";
+      box.appendChild(head);
+      box.appendChild(meta);
+      box.appendChild(rep);
+      sessionsList.appendChild(box);
+    }
+  } catch {}
+}
+
+refreshSessionsBtn.addEventListener("click", loadSessions);
+clearSessionsBtn.addEventListener("click", async () => {
+  await chrome.runtime.sendMessage({ type: "trisha:clearSessions" });
+  loadSessions();
+});
 
 async function stopMicTest() {
   testingMic = false;
@@ -235,7 +286,8 @@ saveBtn.addEventListener("click", async () => {
     customVocab: fields.customVocab.value.trim(),
     maxSteps: Math.max(3, Math.min(30, Number(fields.maxSteps.value) || 16)),
     confirmRisky: fields.confirmRisky.checked,
-    speakReplies: fields.speakReplies.checked
+    speakReplies: fields.speakReplies.checked,
+    useAgentTabGroup: fields.useAgentTabGroup.checked
   };
   await chrome.runtime.sendMessage({ type: "trisha:updateSettings", patch });
   saveMsg.textContent =

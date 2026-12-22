@@ -170,6 +170,31 @@ h1 {
   cursor: pointer;
 }
 
+.workflow-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.workflow-bar.hidden {
+  display: none;
+}
+
+.wf-chip {
+  background: rgba(124, 58, 237, 0.16);
+  border: 1px solid rgba(167, 139, 250, 0.35);
+  color: #ddd6fe;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.wf-chip:hover {
+  background: rgba(124, 58, 237, 0.3);
+}
+
 .controls {
   display: flex;
   flex-direction: column;

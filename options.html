@@ -120,6 +120,19 @@
         <input type="checkbox" id="speakReplies">
         <span>Speak Trisha's replies out loud (Hindi / English TTS)</span>
       </label>
+      <label class="check-row">
+        <input type="checkbox" id="useAgentTabGroup">
+        <span>Dedicated "Trisha" tab group (BrowserOS-style — agent tabs stay separate from yours)</span>
+      </label>
+    </section>
+
+    <section class="card">
+      <h2>5. Agent Session History &amp; Replay</h2>
+      <div class="mic-row">
+        <button id="refreshSessionsBtn" class="btn secondary" type="button">Refresh History</button>
+        <button id="clearSessionsBtn" class="btn secondary" type="button">Clear History</button>
+      </div>
+      <div id="sessionsList" class="desc small">No agent sessions recorded yet.</div>
     </section>
 
     <section class="card compact">

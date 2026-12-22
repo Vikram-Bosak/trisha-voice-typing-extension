@@ -212,9 +212,58 @@ async function agentGetElementBox(tabId, id) {
 }
 
 async function agentMouseClick(tabId, x, y) {
+  await agentShowCursorRipple(tabId, x, y, "click");
   await agentCdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
   await agentCdp(tabId, "Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
   await agentCdp(tabId, "Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
+}
+
+// BrowserOS-style visual indicator so the user can watch every click/hover/type live!
+async function agentShowCursorRipple(tabId, x, y, kind = "click") {
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      func: (px, py, k) => {
+        const ring = document.createElement("div");
+        const color = k === "hover" ? "#7C3AED" : "#2563EB";
+        ring.style.cssText =
+          `position:fixed;left:${px}px;top:${py}px;width:14px;height:14px;border-radius:50%;` +
+          `border:3px solid ${color};background:rgba(37,99,235,0.22);pointer-events:none;` +
+          `z-index:2147483646;transform:translate(-50%,-50%) scale(0.6);opacity:1;` +
+          `transition:transform 0.45s cubic-bezier(0.22,1,0.36,1),opacity 0.45s ease;`;
+        (document.documentElement || document.body).appendChild(ring);
+        requestAnimationFrame(() => {
+          ring.style.transform = "translate(-50%,-50%) scale(2.8)";
+          ring.style.opacity = "0";
+        });
+        setTimeout(() => ring.remove(), 520);
+      },
+      args: [x, y, kind]
+    });
+  } catch {}
+}
+
+// BrowserOS-style dedicated tab group ("Trisha") so agent tabs stay separate from user's tabs
+async function agentAddTabToGroup(tabId, useGroup) {
+  if (!useGroup || !chrome.tabs.group || !chrome.tabGroups) return;
+  try {
+    const groups = await chrome.tabGroups.query({ title: "Trisha" });
+    if (groups && groups.length > 0) {
+      await chrome.tabs.group({ tabIds: [tabId], groupId: groups[0].id });
+    } else {
+      const gid = await chrome.tabs.group({ tabIds: [tabId] });
+      await chrome.tabGroups.update(gid, { title: "Trisha", color: "purple", collapsed: false });
+    }
+  } catch {}
+}
+
+async function agentSaveSession(session) {
+  try {
+    const stored = await chrome.storage.local.get("agentSessions");
+    const list = Array.isArray(stored.agentSessions) ? stored.agentSessions : [];
+    const next = [session, ...list].slice(0, 15);
+    await chrome.storage.local.set({ agentSessions: next });
+  } catch {}
 }
 
 function agentAnswerConfirm(allow) {
@@ -389,13 +438,126 @@ async function agentExecTool(name, args, hooks) {
     case "new_tab": {
       const url = args.target ? toUrl(args.target) : "chrome://newtab/";
       const c = await chrome.tabs.create({ url, active: true });
+      await agentAddTabToGroup(c.id, hooks.useAgentTabGroup);
       if (args.target) await agentWaitLoad(c.id);
       return { result: `Opened new tab at ${url}` };
     }
     case "open_tabs": {
       const targets = Array.isArray(args.targets) ? args.targets.slice(0, 8) : [];
-      for (const t of targets) await chrome.tabs.create({ url: toUrl(t), active: true });
-      return { result: `Opened ${targets.length} tabs.` };
+      for (const t of targets) {
+        const c = await chrome.tabs.create({ url: toUrl(t), active: true });
+        await agentAddTabToGroup(c.id, hooks.useAgentTabGroup);
+      }
+      return { result: `Opened ${targets.length} tabs in Trisha group.` };
+    }
+    case "hover": {
+      if (tabId == null || !agentIsScriptable(activeTab.url)) return { error: "Active tab cannot be hovered." };
+      const box = await agentGetElementBox(tabId, args.id);
+      if (!box) return { error: `Element [${args.id}] not found.` };
+      await agentShowCursorRipple(tabId, box.x, box.y, "hover");
+      try {
+        await agentCdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", x: box.x, y: box.y });
+      } catch {}
+      await new Promise((r) => setTimeout(r, 350));
+      return { result: `Hovered over [${args.id}] "${String(box.label).trim()}"` };
+    }
+    case "open_links": {
+      if (tabId == null || !agentIsScriptable(activeTab.url)) return { error: "Cannot scan links on this tab." };
+      const needle = String(args.match || "").toLowerCase().trim();
+      const [res] = await chrome.scripting.executeScript({
+        target: { tabId },
+        func: (m) => {
+          const urls = [];
+          const seen = new Set();
+          for (const a of document.querySelectorAll("a[href]")) {
+            const href = a.href;
+            const text = (a.innerText || "").toLowerCase();
+            if (!href || !/^https?:\/\//i.test(href) || seen.has(href)) continue;
+            if (!m || href.toLowerCase().includes(m) || text.includes(m)) {
+              seen.add(href);
+              urls.push(href);
+            }
+            if (urls.length >= 8) break;
+          }
+          return urls;
+        },
+        args: [needle]
+      });
+      const urls = (res && res.result) || [];
+      if (!urls.length) return { result: `No links matching "${args.match}" found.` };
+      for (const u of urls) {
+        const c = await chrome.tabs.create({ url: u, active: false });
+        await agentAddTabToGroup(c.id, hooks.useAgentTabGroup);
+      }
+      return { result: `Opened ${urls.length} matching links in Trisha tab group.` };
+    }
+    case "compile_tabs": {
+      const { tabs } = await agentGetTabs();
+      const filter = String(args.match || "").toLowerCase().trim();
+      const targets = tabs.filter((t) => {
+        if (!agentIsScriptable(t.url)) return false;
+        if (!filter) return true;
+        return (t.title || "").toLowerCase().includes(filter) || (t.url || "").toLowerCase().includes(filter);
+      }).slice(0, 8);
+      if (!targets.length) return { result: "No matching web tabs open." };
+      const parts = [];
+      for (const t of targets) {
+        try {
+          const [res] = await chrome.scripting.executeScript({
+            target: { tabId: t.id },
+            func: readPageTextFn,
+            args: [1800]
+          });
+          parts.push(`=== ${t.title || t.url} ===\nURL: ${t.url}\n${(res && res.result) || ""}`);
+        } catch {}
+      }
+      return { compiledCount: parts.length, content: parts.join("\n\n").slice(0, 12000) };
+    }
+    case "extract_table": {
+      if (tabId == null || !agentIsScriptable(activeTab.url)) return { error: "Cannot read tables on this tab." };
+      const idx = Math.max(0, Number(args.table_index) || 0);
+      const [res] = await chrome.scripting.executeScript({
+        target: { tabId },
+        func: (tableIdx) => {
+          const tables = Array.from(document.querySelectorAll("table"));
+          const table = tables[tableIdx];
+          if (!table) return { count: tables.length, tsv: "" };
+          const rows = Array.from(table.querySelectorAll("tr")).slice(0, 100).map((tr) =>
+            Array.from(tr.querySelectorAll("th, td"))
+              .map((cell) => (cell.innerText || "").replace(/\s+/g, " ").trim())
+              .join("\t")
+          );
+          return { count: tables.length, rows: rows.length, tsv: rows.join("\n") };
+        },
+        args: [idx]
+      });
+      const data = (res && res.result) || { count: 0, tsv: "" };
+      if (!data.tsv) return { result: `No table found at index ${idx} (total tables: ${data.count}).` };
+      hooks.copyText(tabId, data.tsv);
+      return { result: `Extracted ${data.rows} rows and copied TSV to clipboard.`, preview: data.tsv.slice(0, 1200) };
+    }
+    case "search_history": {
+      if (!chrome.history) return { error: "History permission unavailable." };
+      const items = await chrome.history.search({
+        text: String(args.query || ""),
+        maxResults: Math.max(1, Math.min(20, Number(args.max_results) || 8)),
+        startTime: Date.now() - 1000 * 60 * 60 * 24 * 30
+      });
+      return {
+        results: items.map((h) => ({ title: h.title || "", url: h.url || "", visits: h.visitCount || 0 }))
+      };
+    }
+    case "search_bookmarks": {
+      if (!chrome.bookmarks) return { error: "Bookmarks permission unavailable." };
+      const items = await chrome.bookmarks.search(String(args.query || ""));
+      return {
+        results: items.slice(0, 15).filter((b) => b.url).map((b) => ({ title: b.title || "", url: b.url }))
+      };
+    }
+    case "ask_user_handoff": {
+      const msg = String(args.message || "Please finish this step (login/CAPTCHA), then click Continue.");
+      const ok = await hooks.askHandoff(tabId, msg);
+      return { result: ok ? "User completed the step and clicked Continue. Resume the task now." : "User cancelled hand-off." };
     }
     case "switch_tab": {
       const { tabs } = await agentGetTabs();
@@ -459,6 +621,14 @@ async function runTrishaBrowserAgent(commandText, opts, hooks) {
   agentRunning = true;
   agentStopRequested = false;
   hooks.onStatus("typing", "Working…", `You: ${cmd}`);
+  const sessionRecord = {
+    id: Date.now(),
+    command: cmd,
+    time: new Date().toLocaleString(),
+    steps: [],
+    reply: "",
+    status: "running"
+  };
 
   try {
     const model = await agentResolveModel(opts.apiKey, opts.model || "auto");
@@ -536,12 +706,20 @@ async function runTrishaBrowserAgent(commandText, opts, hooks) {
         try {
           result = await agentExecTool(call.name, call.args || {}, {
             confirmRisky: opts.confirmRisky !== false,
+            useAgentTabGroup: opts.useAgentTabGroup !== false,
             askConfirm: hooks.askConfirm,
+            askHandoff: hooks.askHandoff,
             copyText: hooks.copyText
           });
         } catch (e) {
           result = { error: String((e && e.message) || e) };
         }
+        sessionRecord.steps.push({
+          step,
+          tool: call.name,
+          args: call.args || {},
+          outcome: (result && (result.result || result.error || (result.compiledCount != null ? `${result.compiledCount} tabs` : "ok"))) || "ok"
+        });
 
         if (result && result.__imageBase64) {
           visionParts.push({ inlineData: { mimeType: result.__mimeType || "image/jpeg", data: result.__imageBase64 } });
@@ -561,11 +739,17 @@ async function runTrishaBrowserAgent(commandText, opts, hooks) {
     }
 
     if (!finalReply) finalReply = "Done.";
+    sessionRecord.reply = finalReply;
+    sessionRecord.status = agentStopRequested ? "stopped" : "done";
+    agentSaveSession(sessionRecord);
     agentHistory = [...agentHistory.slice(-5), cmd];
     hooks.onReply(finalReply);
     return finalReply;
   } catch (e) {
     const err = String((e && e.message) || e);
+    sessionRecord.reply = err;
+    sessionRecord.status = "error";
+    agentSaveSession(sessionRecord);
     hooks.onStatus("warning", "Error", err.slice(0, 140));
     return err;
   } finally {
