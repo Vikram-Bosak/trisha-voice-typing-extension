@@ -354,20 +354,14 @@ function deliverFinalText(text) {
   }, 850);
 }
 
-// Track tab / window switches accurately
+// Track tab / window switches accurately — immediately release mic on ALL inactive tabs!
 chrome.tabs.onActivated.addListener(({ tabId }) => {
   if (focusedTarget && focusedTarget.tabId !== tabId) {
-    const prevTab = focusedTarget.tabId;
     focusedTarget = null;
     updateBadge();
-    sendToTopFrame(prevTab, {
-      type: "trisha:pillState",
-      mode: settings.muted ? "muted" : "idle",
-      text: settings.muted ? "Muted" : "Ready…",
-      detail: ""
-    });
     notifyFocusToEngines(false);
   }
+  forceIdleOtherTabs(tabId, null);
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
@@ -381,10 +375,12 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 });
 
 chrome.windows.onFocusChanged.addListener((windowId) => {
-  if (windowId === chrome.windows.WINDOW_ID_NONE && focusedTarget) {
+  if (windowId === chrome.windows.WINDOW_ID_NONE) {
     focusedTarget = null;
     updateBadge();
     notifyFocusToEngines(false);
+    // Force every website tab to stop hardware mic immediately when Chrome loses focus
+    forceIdleOtherTabs(-1, null);
   }
 });
 

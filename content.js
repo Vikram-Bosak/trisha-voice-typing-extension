@@ -863,6 +863,10 @@
     }
 
     function frame(ts) {
+      if (document.hidden) {
+        rafId = null;
+        return;
+      }
       if (!lastFrameTs) lastFrameTs = ts;
       const dt = Math.min(0.08, (ts - lastFrameTs) / 1000);
       lastFrameTs = ts;
@@ -871,10 +875,21 @@
     }
 
     function startAnim() {
-      if (rafId != null) return;
+      if (rafId != null || document.hidden) return;
       lastFrameTs = 0;
       rafId = requestAnimationFrame(frame);
     }
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        if (rafId != null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+      } else {
+        startAnim();
+      }
+    });
 
     return {
       mount() {
@@ -919,12 +934,19 @@
   }
 
   // =========================================================================
-  // 4. Free Chrome Web Speech API Engine (auto-starts on focus, stops on blur)
+  // 4. Free Chrome Web Speech API Engine (ONLY active in the ONE focused tab!)
   // =========================================================================
   async function startLocalEqualizer() {
-    if (wsMicStream) return;
+    // Never open a hardware mic stream in a hidden/unfocused tab or when Global Mic tab owns it!
+    if (wsMicStream || settings.globalMicReady || settings.engine !== "webspeech") return;
+    if (document.hidden || !document.hasFocus() || !getEditableTarget()) return;
     try {
       wsMicStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      // Double-check after async permission wait: release immediately if tab lost focus!
+      if (!recActive || document.hidden || !document.hasFocus() || !getEditableTarget() || settings.muted || !settings.enabled) {
+        stopLocalEqualizer();
+        return;
+      }
       wsAudioCtx = new AudioContext();
       const src = wsAudioCtx.createMediaStreamSource(wsMicStream);
       wsAnalyser = wsAudioCtx.createAnalyser();
@@ -933,8 +955,14 @@
       src.connect(wsAnalyser);
 
       const pump = () => {
-        if (!wsAnalyser || (!recActive && !settings.ambientLevel)) return;
-        if (!settings.enabled || settings.muted) return;
+        if (!wsAnalyser || !recActive || document.hidden || !document.hasFocus()) {
+          stopLocalEqualizer();
+          return;
+        }
+        if (!settings.enabled || settings.muted) {
+          stopLocalEqualizer();
+          return;
+        }
         wsAnalyser.getByteTimeDomainData(wsDataArr);
         let sum = 0;
         for (let i = 0; i < wsDataArr.length; i++) {
@@ -944,13 +972,14 @@
         const rms = Math.sqrt(sum / wsDataArr.length);
         const lvl = Math.min(1, rms * 5.2);
         updateLevel(lvl);
-        if (recActive || (settings.ambientLevel && settings.enabled && !settings.muted)) {
+        if (recActive && !document.hidden && document.hasFocus()) {
           requestAnimationFrame(pump);
+        } else {
+          stopLocalEqualizer();
         }
       };
       requestAnimationFrame(pump);
     } catch {
-      // Equalizer mic optional: Web Speech still works with gentle wave animation
       wsMicStream = null;
     }
   }
@@ -1104,9 +1133,8 @@
         r.abort();
       } catch {}
     }
-    if (!settings.ambientLevel || settings.engine !== "webspeech" || !settings.enabled || settings.muted) {
-      stopLocalEqualizer();
-    }
+    // ALWAYS release hardware microphone tracks so NO red recording dot stays on inactive tabs!
+    stopLocalEqualizer();
     if (IS_TOP && pill) {
       pill.setState(settings.muted ? "muted" : "idle", settings.muted ? "Muted" : "Ready…", "");
     }
@@ -1152,23 +1180,8 @@
           startWebSpeech();
         }
       } else {
-        // Stop speech-to-text typing immediately when cursor leaves the box!
-        clearTimeout(recRestartTimer);
-        recActive = false;
-        if (recognition) {
-          const r = recognition;
-          recognition = null;
-          try {
-            r.onend = null;
-            r.onresult = null;
-            r.onerror = null;
-            r.abort();
-          } catch {}
-        }
-        // Keep ambient voice-level equalizer bars alive if enabled, otherwise release mic
-        if (!settings.ambientLevel || settings.engine !== "webspeech" || !settings.enabled || settings.muted) {
-          stopLocalEqualizer();
-        }
+        // Stop speech-to-text AND ALWAYS release hardware microphone immediately when cursor leaves the box!
+        stopWebSpeech();
         updatePill(settings.muted ? "muted" : "idle", settings.muted ? "Muted" : "Ready…", "");
       }
     }
@@ -1208,21 +1221,7 @@
         startWebSpeech();
       }
     } else {
-      clearTimeout(recRestartTimer);
-      recActive = false;
-      if (recognition) {
-        const r = recognition;
-        recognition = null;
-        try {
-          r.onend = null;
-          r.onresult = null;
-          r.onerror = null;
-          r.abort();
-        } catch {}
-      }
-      if (!settings.ambientLevel || settings.engine !== "webspeech") {
-        stopLocalEqualizer();
-      }
+      stopWebSpeech();
       updatePill("idle", "Ready…", "");
     }
   }
@@ -1276,7 +1275,15 @@
   document.addEventListener("mousedown", () => setTimeout(() => evaluateFocus(true), 30), true);
   document.addEventListener("pointerdown", () => setTimeout(() => evaluateFocus(true), 30), true);
   document.addEventListener("keyup", () => setTimeout(() => evaluateFocus(true), 0), true);
-  document.addEventListener("visibilitychange", () => setTimeout(() => evaluateFocus(false), 20));
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      forceIdleNow();
+    } else {
+      setTimeout(() => evaluateFocus(false), 20);
+    }
+  });
+  window.addEventListener("pagehide", stopWebSpeech);
+  window.addEventListener("beforeunload", stopWebSpeech);
   window.addEventListener("focus", () => setTimeout(() => evaluateFocus(true), 20));
   window.addEventListener("blur", () => {
     setTimeout(() => {

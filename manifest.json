@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Trisha Voice Typing",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Always-on real-time voice typing across EVERY Chrome tab with Trisha's blinking orb, 28-bar equalizer, and auto-clipboard copy.",
   "permissions": [
     "storage",
