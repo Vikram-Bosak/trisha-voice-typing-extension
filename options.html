@@ -10,12 +10,8 @@
     <header>
       <canvas id="previewOrb" width="120" height="120"></canvas>
       <div>
-        <h1>Trisha Voice &amp; Agent <span style="font-size:13px;color:#93c5fd;font-weight:600;">v3.5.1</span></h1>
-        <p class="subtitle">हमेशा ऑन रहने वाला वॉइस टाइपिंग + Nanobrowser-स्टाइल Chrome कंट्रोल एक्सटेंशन।</p>
-        <div style="margin-top:8px;">
-          <button id="openSidePanelBtn" class="btn secondary" type="button" style="padding:5px 12px;font-size:12px;">📋 Open Side Panel</button>
-          <span id="panelOpenStatus" class="badge" style="margin-left:6px;"></span>
-        </div>
+        <h1>Trisha Voice Typing <span style="font-size:13px;color:#93c5fd;font-weight:600;">v4.0.0</span></h1>
+        <p class="subtitle">हमेशा ऑन रहने वाला वॉइस टाइपिंग एक्सटेंशन — सिर्फ़ टाइपिंग कर्सर वाले बॉक्स में ही टाइप करता है।</p>
       </div>
     </header>
 
@@ -110,135 +106,9 @@
       </div>
     </section>
 
-    <section class="card">
-      <h2>4. Hey Trisha Browser Control — Any LLM API (Switch 2)</h2>
-      <p class="desc">Google Gemini के अलावा OpenAI, OpenRouter (Claude, DeepSeek, Llama, Qwen…), Groq, या लोकल Ollama / LM Studio कोई भी OpenAI-compatible API यूज़ करें।</p>
-      <div class="form-row">
-        <label for="llmProvider">AI Provider (Brain)</label>
-        <select id="llmProvider">
-          <option value="gemini">Google Gemini (uses Gemini API key above)</option>
-          <option value="openai">OpenAI (gpt-4o-mini / gpt-4o)</option>
-          <option value="openrouter">OpenRouter (Claude / DeepSeek / Llama / Qwen)</option>
-          <option value="deepseek">DeepSeek</option>
-          <option value="xai">xAI Grok</option>
-          <option value="groq">Groq (Fast Open-Source Llama)</option>
-          <option value="ollama">Ollama / LM Studio / Custom OpenAI URL</option>
-        </select>
-      </div>
-      <div class="form-row" id="llmBaseUrlRow">
-        <label for="llmBaseUrl">Base URL</label>
-        <input id="llmBaseUrl" type="text" placeholder="e.g. http://localhost:11434/v1">
-      </div>
-      <div class="form-row" id="llmApiKeyRow">
-        <label for="llmApiKey">Provider API Key <span class="hint-inline">(optional for Ollama)</span></label>
-        <input id="llmApiKey" type="password" placeholder="sk-... / gsk_... / or-...">
-      </div>
-      <div class="form-row" id="llmModelRow">
-        <label for="llmModel">Model Name</label>
-        <input id="llmModel" type="text" placeholder="e.g. gpt-4o-mini / qwen2.5:7b">
-      </div>
-      <div class="mic-row">
-        <button id="testLlmBtn" class="btn secondary" type="button">Test Provider Connection</button>
-        <span id="llmStatus" class="badge">Not tested</span>
-      </div>
-      <div class="form-row">
-        <label for="maxSteps">Max steps per task (40 recommended for complex workflows)</label>
-        <input id="maxSteps" type="number" min="5" max="80" step="1">
-      </div>
-      <div class="form-row">
-        <label for="safetyMode">Default Permission Mode (Nanobrowser-style)</label>
-        <select id="safetyMode">
-          <option value="ask">Ask mode (default — confirms Send/Submit/Buy/Delete)</option>
-          <option value="auto">Auto mode (runs freely unless Site Firewall says Ask/Block)</option>
-        </select>
-      </div>
-      <label class="check-row">
-        <input type="checkbox" id="confirmRisky">
-        <span>Ask Yes / No before risky clicks (Send, Submit, Buy, Pay, Delete)</span>
-      </label>
-      <label class="check-row">
-        <input type="checkbox" id="speakReplies">
-        <span>Speak Trisha's replies with <strong>Natural Google Gemini Voice (TTS)</strong></span>
-      </label>
-      <label class="check-row">
-        <input type="checkbox" id="requireWakeWord">
-        <span>Require "Hey Trisha" wake word in Switch 2 (uncheck to execute every command immediately)</span>
-      </label>
-      <div class="form-row">
-        <label for="geminiVoice">Gemini Voice</label>
-        <select id="geminiVoice">
-          <option value="Kore">Kore — Female, firm (Trisha default)</option>
-          <option value="Zephyr">Zephyr — Female, bright</option>
-          <option value="Leda">Leda — Female, youthful</option>
-          <option value="Aoede">Aoede — Female, breezy</option>
-          <option value="Despina">Despina — Female, smooth</option>
-          <option value="Sulafat">Sulafat — Female, warm</option>
-          <option value="Puck">Puck — Male, upbeat</option>
-          <option value="Charon">Charon — Male, informative</option>
-          <option value="Fenrir">Fenrir — Male, energetic</option>
-          <option value="Orus">Orus — Male, firm</option>
-          <option value="Achird">Achird — Male, friendly</option>
-        </select>
-      </div>
-      <div class="form-row">
-        <label for="voiceStyle">Voice Tone / Accent</label>
-        <input id="voiceStyle" type="text" placeholder="e.g. Speak warmly in natural Hindi or Hinglish">
-      </div>
-      <div class="mic-row">
-        <button id="testVoiceBtn" class="btn secondary" type="button">🔊 Test Gemini Voice</button>
-        <span id="voiceStatus" class="badge">Uses Gemini API key above</span>
-      </div>
-      <label class="check-row">
-        <input type="checkbox" id="useAgentTabGroup">
-        <span>Dedicated "Trisha" tab group (BrowserOS-style — agent tabs stay separate from yours)</span>
-      </label>
-      <label class="check-row">
-        <input type="checkbox" id="openPanelOnActionClick">
-        <span>Open Side Panel directly when clicking toolbar icon (Nanobrowser mode — turn off if you prefer the Popup)</span>
-      </label>
-    </section>
-
-    <section class="card">
-      <h2>5. Multi-Key Provider Vault (Nanobrowser-style)</h2>
-      <p class="desc">एक साथ कई प्रोवाइडर्स (Gemini, OpenAI, OpenRouter, DeepSeek, xAI Grok, Groq, Ollama) की अलग-अलग API keys सेव रखें — और साइड पैनल से किसी भी चैट में तुरंत बदलें।</p>
-      <div id="vaultContainer" style="display:flex;flex-direction:column;gap:8px;"></div>
-    </section>
-
-    <section class="card">
-      <h2>6. Personal Memory (Every Chat)</h2>
-      <p class="desc">Trisha हर कमांड में इन बातों को याद रखेगी (जैसे: “मेरा नाम विक्रम है”, “हमेशा छोटे हिंदी बुलेट में जवाब दो”)।</p>
-      <textarea id="userMemory" rows="3" style="width:100%;background:#1f2937;color:#fff;border:1px solid rgba(255,255,255,0.12);border-radius:9px;padding:9px;font-size:13px;" placeholder="e.g. Always reply concisely in Hindi/Hinglish."></textarea>
-    </section>
-
-    <section class="card">
-      <h2>7. Site Firewall (Allow / Ask / Block)</h2>
-      <p class="desc">किसी भी वेबसाइट के लिए नियम तय करें — <strong>Block</strong> साइट को एजेंट कभी नहीं छूता।</p>
-      <div class="mic-row">
-        <input id="fwDomain" type="text" placeholder="e.g. bank.com or mail.google.com" style="min-width:220px;">
-        <select id="fwAction" style="min-width:110px;">
-          <option value="ask">Ask</option>
-          <option value="allow">Allow</option>
-          <option value="block">Block</option>
-        </select>
-        <button id="fwAddBtn" class="btn secondary" type="button">+ Add Rule</button>
-      </div>
-      <div id="fwList" class="desc small">No site rules added yet.</div>
-    </section>
-
-    <section class="card">
-      <h2>8. Agent Session History &amp; Replay</h2>
-      <div class="mic-row">
-        <button id="refreshSessionsBtn" class="btn secondary" type="button">Refresh History</button>
-        <button id="clearSessionsBtn" class="btn secondary" type="button">Clear History</button>
-      </div>
-      <div id="sessionsList" class="desc small">No agent sessions recorded yet.</div>
-    </section>
-
     <section class="card compact">
       <h2>Keyboard Shortcuts</h2>
       <ul class="shortcuts">
-        <li><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>L</kbd> — Open Live Activity Sidebar</li>
-        <li><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> — Switch Mode (Typing ↔ Hey Trisha Agent)</li>
         <li><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>V</kbd> — Turn Extension On / Off</li>
         <li><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>M</kbd> — Mute / Unmute Microphone</li>
       </ul>

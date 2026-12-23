@@ -1,25 +1,15 @@
 {
   "manifest_version": 3,
-  "name": "Trisha Voice Typing & Browser Agent",
-  "version": "3.5.1",
-  "description": "All-in-One Chrome extension: Voice Typing + Auto-Copy, Long-Horizon Multi-Step Planner (update_plan checklist, 40-80 steps, Continue), Modal-First Shadow DOM snapshots, FreeFall/Skydive Speed Engine & Multi-Key Vault.",
+  "name": "Trisha Voice Typing",
+  "version": "4.0.0",
+  "description": "Clean pure Voice Typing Chrome extension — always-on cursor-only typing across ALL tabs, Trisha blinking orb & 28-bar equalizer, auto-copy clipboard, zero browser control bloat.",
   "permissions": [
     "storage",
     "offscreen",
     "tabs",
-    "tabGroups",
     "scripting",
-    "clipboardWrite",
-    "debugger",
-    "activeTab",
-    "history",
-    "bookmarks",
-    "sidePanel",
-    "downloads"
+    "clipboardWrite"
   ],
-  "side_panel": {
-    "default_path": "sidepanel.html"
-  },
   "host_permissions": [
     "<all_urls>",
     "https://generativelanguage.googleapis.com/*"
@@ -28,7 +18,7 @@
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "Trisha Voice Typing & Browser Agent",
+    "default_title": "Trisha Voice Typing",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "assets/icon16.png",
@@ -59,29 +49,17 @@
     }
   ],
   "commands": {
-    "switch-mode": {
-      "suggested_key": {
-        "default": "Alt+Shift+S"
-      },
-      "description": "Switch between Voice Typing and Hey Trisha Browser Control"
-    },
     "toggle-enabled": {
       "suggested_key": {
         "default": "Alt+Shift+V"
       },
-      "description": "Turn Trisha On or Off"
+      "description": "Turn Trisha Voice Typing On or Off"
     },
     "toggle-mute": {
       "suggested_key": {
         "default": "Alt+Shift+M"
       },
       "description": "Mute or Unmute Microphone"
-    },
-    "open-sidebar": {
-      "suggested_key": {
-        "default": "Alt+Shift+L"
-      },
-      "description": "Open Trisha Live Activity Sidebar"
     }
   }
 }

@@ -36,8 +36,7 @@
     ambientLevel: true,
     customVocab: "",
     autoCopy: true,
-    copyMode: "session",
-    appMode: "typing"
+    copyMode: "session"
   };
 
   let activeEditable = null;
@@ -353,11 +352,8 @@
     let ctx = null;
     let labelEl = null;
     let detailEl = null;
-    let confirmRow = null;
-    let modeBtn = null;
     let copyBtn = null;
     let copyFlashTimer = null;
-    let replyLingerTimer = null;
     let muteBtn = null;
     let orbImg = null;
     let orbLoaded = false;
@@ -456,54 +452,6 @@
           padding-right: 4px;
           min-width: 72px;
         }
-        .mode-btn {
-          flex: 0 0 28px;
-          width: 28px;
-          height: 28px;
-          border-radius: 50%;
-          border: 1px solid rgba(255, 255, 255, 0.22);
-          padding: 0;
-          background: rgba(79, 70, 229, 0.25);
-          color: #fff;
-          font-size: 13px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          cursor: pointer;
-          transition: transform 0.12s ease, background 0.15s ease;
-        }
-        .mode-btn.agent {
-          background: rgba(124, 58, 237, 0.45);
-          border-color: rgba(167, 139, 250, 0.65);
-        }
-        .mode-btn:hover {
-          transform: scale(1.07);
-        }
-        .confirm-row {
-          display: flex;
-          justify-content: flex-end;
-          gap: 8px;
-          padding: 0 16px 12px 16px;
-        }
-        .confirm-row.empty {
-          display: none;
-        }
-        .confirm-btn {
-          border: none;
-          border-radius: 999px;
-          padding: 6px 16px;
-          font-size: 12.5px;
-          font-weight: 600;
-          cursor: pointer;
-        }
-        .confirm-btn.yes {
-          background: #fff;
-          color: #0d1424;
-        }
-        .confirm-btn.no {
-          background: rgba(255, 255, 255, 0.16);
-          color: #fff;
-        }
         .copy-btn {
           flex: 0 0 28px;
           width: 28px;
@@ -597,21 +545,6 @@
       labelEl = document.createElement("span");
       labelEl.className = "label";
 
-      modeBtn = document.createElement("button");
-      modeBtn.className = "mode-btn";
-      modeBtn.title = "Switch 1: Typing ⇄ Switch 2: Hey Trisha Agent (Alt+Shift+S)";
-      modeBtn.textContent = "⌨";
-      modeBtn.addEventListener("mousedown", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-      });
-      modeBtn.addEventListener("click", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const nextMode = settings.appMode === "agent" ? "typing" : "agent";
-        chrome.runtime.sendMessage({ type: "trisha:switchMode", appMode: nextMode }).catch(() => {});
-      });
-
       copyBtn = document.createElement("button");
       copyBtn.className = "copy-btn";
       copyBtn.title = "Copy spoken text to clipboard";
@@ -659,12 +592,7 @@
 
       // Drag support
       box.addEventListener("pointerdown", (e) => {
-        if (
-          e.target === muteBtn || muteBtn.contains(e.target) ||
-          e.target === copyBtn || copyBtn.contains(e.target) ||
-          e.target === modeBtn || modeBtn.contains(e.target) ||
-          (confirmRow && confirmRow.contains(e.target))
-        ) return;
+        if (e.target === muteBtn || muteBtn.contains(e.target) || e.target === copyBtn || copyBtn.contains(e.target)) return;
         dragging = true;
         dragMoved = false;
         const rect = box.getBoundingClientRect();
@@ -715,39 +643,12 @@
       detailEl = document.createElement("div");
       detailEl.className = "detail empty";
 
-      confirmRow = document.createElement("div");
-      confirmRow.className = "confirm-row empty";
-      const yesBtn = document.createElement("button");
-      yesBtn.className = "confirm-btn yes";
-      yesBtn.textContent = "Yes";
-      yesBtn.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
-      yesBtn.addEventListener("click", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        confirmRow.classList.add("empty");
-        chrome.runtime.sendMessage({ type: "trisha:confirmReply", allow: true }).catch(() => {});
-      });
-      const noBtn = document.createElement("button");
-      noBtn.className = "confirm-btn no";
-      noBtn.textContent = "No";
-      noBtn.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
-      noBtn.addEventListener("click", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        confirmRow.classList.add("empty");
-        chrome.runtime.sendMessage({ type: "trisha:confirmReply", allow: false }).catch(() => {});
-      });
-      confirmRow.appendChild(yesBtn);
-      confirmRow.appendChild(noBtn);
-
       header.appendChild(orbWrap);
       header.appendChild(labelEl);
-      header.appendChild(modeBtn);
       header.appendChild(copyBtn);
       header.appendChild(muteBtn);
       box.appendChild(header);
       box.appendChild(detailEl);
-      box.appendChild(confirmRow);
 
       shadow.appendChild(style);
       shadow.appendChild(box);
@@ -840,18 +741,12 @@
       // ALWAYS keep the full pill visible (exact screenshot style: orb + 28 bars + status + stop button)
       box.classList.toggle("has-detail", Boolean(detail));
 
-      const isAgent = settings.appMode === "agent";
-      if (modeBtn) {
-        modeBtn.classList.toggle("agent", isAgent);
-        modeBtn.textContent = isAgent ? "🤖" : "⌨";
-      }
-
       const fallbackLabel =
         mode === "muted" ? "Muted"
         : mode === "listening" ? "Listening…"
         : mode === "typing" ? "Working…"
         : mode === "warning" ? "Notice"
-        : isAgent ? 'Say "Hey Trisha"' : "Ready…";
+        : "Ready…";
       labelEl.textContent = label || fallbackLabel;
       detailEl.textContent = detail;
       detailEl.classList.toggle("empty", !detail);
@@ -1000,25 +895,12 @@
       mount() {
         build();
       },
-      setState(nextMode, nextLabel = "", nextDetail = "", extra = {}) {
+      setState(nextMode, nextLabel = "", nextDetail = "") {
         build();
-        clearTimeout(replyLingerTimer);
         mode = nextMode in GLOW_HEX ? nextMode : "idle";
         label = String(nextLabel || "");
-        detail = settings.showText || extra.confirmButtons ? String(nextDetail || "").trim().slice(-400) : "";
-        if (confirmRow) {
-          confirmRow.classList.toggle("empty", !extra.confirmButtons);
-        }
+        detail = settings.showText ? String(nextDetail || "").trim().slice(-240) : "";
         updateDom();
-        if (extra.lingerMs && extra.lingerMs > 0) {
-          replyLingerTimer = setTimeout(() => {
-            if (confirmRow) confirmRow.classList.add("empty");
-            mode = settings.muted ? "muted" : "idle";
-            label = settings.muted ? "Muted" : (settings.appMode === "agent" ? 'Say "Hey Trisha"' : "Ready…");
-            detail = "";
-            updateDom();
-          }, extra.lingerMs);
-        }
       },
       setLevel(v) {
         targetLevel = Math.max(targetLevel, Math.min(1, Number(v) || 0));
@@ -1254,8 +1136,7 @@
     // ALWAYS release hardware microphone tracks so NO red recording dot stays on inactive tabs!
     stopLocalEqualizer();
     if (IS_TOP && pill) {
-      const idleTxt = settings.appMode === "agent" ? 'Say "Hey Trisha"' : "Ready…";
-      pill.setState(settings.muted ? "muted" : "idle", settings.muted ? "Muted" : idleTxt, "");
+      pill.setState(settings.muted ? "muted" : "idle", settings.muted ? "Muted" : "Ready…", "");
     }
   }
 
@@ -1285,10 +1166,6 @@
       if (isFocused) {
         if (settings.muted) {
           updatePill("muted", "Muted", "");
-        } else if (settings.appMode === "agent") {
-          // In "Hey Trisha" mode, do not start typing dictation — wait for wake word
-          stopWebSpeech();
-          updatePill("idle", 'Say "Hey Trisha"', "");
         } else if (settings.engine === "gemini") {
           if (!settings.hasGeminiKey) {
             updatePill("warning", "Add Gemini API key", "Open Trisha Settings");
@@ -1305,8 +1182,7 @@
       } else {
         // Stop speech-to-text AND ALWAYS release hardware microphone immediately when cursor leaves the box!
         stopWebSpeech();
-        const idleTxt = settings.appMode === "agent" ? 'Say "Hey Trisha"' : "Ready…";
-        updatePill(settings.muted ? "muted" : "idle", settings.muted ? "Muted" : idleTxt, "");
+        updatePill(settings.muted ? "muted" : "idle", settings.muted ? "Muted" : "Ready…", "");
       }
     }
   }
@@ -1327,12 +1203,6 @@
     if (settings.muted) {
       stopWebSpeech();
       updatePill("muted", "Muted", "");
-      return;
-    }
-
-    if (settings.appMode === "agent") {
-      stopWebSpeech();
-      updatePill("idle", 'Say "Hey Trisha"', "");
       return;
     }
 
@@ -1395,25 +1265,9 @@
 
     if (msg.type === "trisha:pillState" && IS_TOP && pill) {
       if (typeof msg.level === "number") pill.setLevel(msg.level);
-      pill.setState(msg.mode, msg.text || "", msg.detail || "", {
-        confirmButtons: Boolean(msg.confirmButtons),
-        lingerMs: msg.lingerMs || 0
-      });
+      pill.setState(msg.mode, msg.text || "", msg.detail || "");
     }
   });
-
-  // FreeFall-style hard global kill switch: pressing Esc twice within 700ms stops the agent immediately!
-  let lastEscAt = 0;
-  document.addEventListener("keydown", (ev) => {
-    if (ev.key !== "Escape") return;
-    const now = Date.now();
-    if (now - lastEscAt < 700) {
-      lastEscAt = 0;
-      chrome.runtime.sendMessage({ type: "trisha:stopAgent" }).catch(() => {});
-    } else {
-      lastEscAt = now;
-    }
-  }, true);
 
   // Event listeners for instant typing-box detection (user events allow reclaiming focus in Split View)
   document.addEventListener("focusin", () => setTimeout(() => evaluateFocus(true), 0), true);

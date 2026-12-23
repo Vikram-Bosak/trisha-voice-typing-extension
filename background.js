@@ -1,22 +1,15 @@
-// Trisha Voice Typing & Browser Agent v2.0.0 - Background Service Worker (Manifest V3)
-// All-in-One 2-Switch Mode:
-//   Switch 1 ("typing"): Real-time cursor-only Voice Typing + Auto-Copy to clipboard
-//   Switch 2 ("agent"):  Always-on "Hey Trisha" full Chrome Browser Control (Gemini + CDP)
-
-importScripts("wake.js", "agent_tools.js", "agent_runner.js");
+// Trisha Voice Typing - Background Service Worker (Manifest V3)
+// - Persists settings & badge state
+// - Auto-injects content scripts into ALL already-open http/https tabs on install/reload
+// - Routes BOTH Global Free Mic (engine.html) AND Gemini mode (offscreen.js) ONLY to the focused typing cursor
 
 const DEFAULTS = {
   enabled: true,
   muted: false,
-  appMode: "typing",   // "typing" (Switch 1) | "agent" (Switch 2: Hey Trisha Browser Control)
   engine: "webspeech", // "webspeech" (free, no key) | "gemini" (API key, single mic)
   language: "hi-IN",   // "hi-IN" | "en-IN" | "en-US" | "auto"
   geminiApiKey: "",
   geminiModel: "auto",
-  llmProvider: "gemini",   // "gemini" | "openai" | "openrouter" | "groq" | "ollama"
-  llmBaseUrl: "",          // optional override (used for ollama/LM Studio/custom URL)
-  llmApiKey: "",           // key for OpenAI / OpenRouter / Groq / Custom
-  llmModel: "",            // model name for non-Gemini providers
   showText: true,
   autoSpace: true,
   voicePunctuation: true,
@@ -26,40 +19,7 @@ const DEFAULTS = {
   ambientLevel: true,
   customVocab: "",
   autoCopy: true,
-  copyMode: "session", // "session" | "phrase"
-  confirmRisky: true,
-  speakReplies: false, // FreeFall default: spoken replies OFF by default (fast & silent); toggle anytime in Side Panel!
-  quietMode: true,     // Action-First Operator mode (like Skydive): talk less, execute more!
-  execMode: "act",     // FreeFall operating modes: "act" | "guide" | "dry-run"
-  requireWakeWord: false, // Default OFF in Switch 2 so every spoken command runs immediately!
-  geminiVoice: "Kore",    // Natural Gemini TTS voice (same default as trisha-voice-agent)
-  voiceStyle: "Speak warmly and naturally in Hindi or English matching the message",
-  maxSteps: 40, // Long-horizon tasks (Google Cloud OAuth, AWS, Stripe, etc.) need 25–45 steps!
-  useAgentTabGroup: false, // Off by default so tabs stay normal (don't force into one purple group!)
-  openPanelOnActionClick: false, // Nanobrowser mode: clicking toolbar icon opens Side Panel directly
-  safetyMode: "ask",       // Nanobrowser: "ask" (confirm risky) | "auto" (run freely)
-  userMemory: "",          // Nanobrowser: personal instructions remembered in every task
-  siteRules: [],           // Nanobrowser: [{ domain, action: "allow" | "ask" | "block" }]
-  providerVault: {         // Nanobrowser: store multiple API keys & models simultaneously!
-    gemini: { apiKey: "", model: "auto", baseUrl: "https://generativelanguage.googleapis.com/v1beta" },
-    openai: { apiKey: "", model: "gpt-4o-mini", baseUrl: "https://api.openai.com/v1" },
-    openrouter: { apiKey: "", model: "google/gemini-2.5-flash", baseUrl: "https://openrouter.ai/api/v1" },
-    deepseek: { apiKey: "", model: "deepseek-chat", baseUrl: "https://api.deepseek.com/v1" },
-    xai: { apiKey: "", model: "grok-2-latest", baseUrl: "https://api.x.ai/v1" },
-    groq: { apiKey: "", model: "llama-3.3-70b-versatile", baseUrl: "https://api.groq.com/openai/v1" },
-    ollama: { apiKey: "", model: "qwen2.5:7b", baseUrl: "http://localhost:11434/v1" }
-  },
-  promptShortcuts: [
-    { trigger: "/morning", prompt: "Naye tab mein Gmail aur GitHub dono kholo" },
-    { trigger: "/summarize", prompt: "Is page ko padhkar main points Hindi mein batao" },
-    { trigger: "/compare", prompt: "Sabhi open web tabs ko compile karke comparison aur summary do" },
-    { trigger: "/table", prompt: "Is page ki table extract karke clipboard mein copy karo aur CSV save karo" },
-    { trigger: "/research", prompt: "Is topic par top 5 insights nikaalkar Markdown file Downloads mein save karo" }
-  ],
-  savedWorkflows: [
-    { name: "Morning Check", command: "Naye tab mein Gmail aur GitHub dono kholo" },
-    { name: "Summarize Tabs", command: "Sabhi open web tabs ko compile karke main points Hindi mein batao" }
-  ]
+  copyMode: "session" // "session" (copy full burst when you pause/stop) | "phrase" (copy each finalized chunk)
 };
 
 const OFFSCREEN_URL = "offscreen.html";
@@ -78,125 +38,13 @@ let lastCopiedText = "";
 let clipHistory = [];
 let sessionCopyBuffer = "";
 let sessionCopyTimer = null;
-let agentAwakeUntil = 0;
-let agentAskingQuestion = false;
-let lastActiveWindowId = null;
-let sidePanelMicActive = false;
-let activeDispatchSeq = 0;
-let lastVoiceCmd = { text: "", at: 0 };
-let lastAgentReply = { text: "", at: 0 };
-let activityState = {
-  running: false,
-  status: "idle",
-  command: "",
-  provider: "",
-  model: "",
-  step: 0,
-  maxSteps: 40,
-  plan: null,
-  paused: false,
-  steps: [],
-  reply: "",
-  pendingPrompt: null
-};
-
-function emitActivity() {
-  chrome.runtime.sendMessage({ type: "activity:update", activity: activityState }).catch(() => {});
-}
-
-function syncSidePanelBehavior() {
-  if (!chrome.sidePanel) return;
-  try {
-    if (chrome.sidePanel.setOptions) {
-      chrome.sidePanel.setOptions({ path: "sidepanel.html", enabled: true }).catch(() => {});
-    }
-    if (chrome.sidePanel.setPanelBehavior) {
-      chrome.sidePanel.setPanelBehavior({
-        openPanelOnActionClick: Boolean(settings.openPanelOnActionClick)
-      }).catch(() => {});
-    }
-  } catch {}
-}
-
-function openActivitySidebarSync(winId) {
-  if (!chrome.sidePanel || !chrome.sidePanel.open) return Promise.resolve({ ok: false, error: "Side Panel API unavailable" });
-  const targetWin = typeof winId === "number" ? winId : lastActiveWindowId;
-  if (typeof targetWin === "number") {
-    return chrome.sidePanel.open({ windowId: targetWin })
-      .then(() => ({ ok: true }))
-      .catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
-  }
-  return chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([tab]) => {
-    if (tab && tab.windowId != null) {
-      lastActiveWindowId = tab.windowId;
-      return chrome.sidePanel.open({ windowId: tab.windowId })
-        .then(() => ({ ok: true }))
-        .catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
-    }
-    return { ok: false, error: "No active Chrome window" };
-  }).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
-}
-
-function mergeVault(baseVault, incomingVault, legacyGeminiKey, legacyLlmProvider, legacyLlmKey, legacyLlmModel, legacyLlmBaseUrl) {
-  const out = {};
-  for (const [k, defVal] of Object.entries(baseVault || {})) {
-    const inc = (incomingVault && incomingVault[k]) || {};
-    out[k] = {
-      apiKey: String(inc.apiKey ?? defVal.apiKey ?? "").trim(),
-      model: String(inc.model || defVal.model || "").trim(),
-      baseUrl: String(inc.baseUrl || defVal.baseUrl || "").trim()
-    };
-  }
-  // Keep Gemini API key synced with Vault so Voice Typing, Gemini TTS, and Agent all share one key!
-  if (!out.gemini.apiKey && legacyGeminiKey) out.gemini.apiKey = String(legacyGeminiKey).trim();
-  const lp = String(legacyLlmProvider || "").toLowerCase();
-  if (lp && lp !== "gemini" && out[lp]) {
-    if (!out[lp].apiKey && legacyLlmKey) out[lp].apiKey = String(legacyLlmKey).trim();
-    if (!out[lp].model && legacyLlmModel) out[lp].model = String(legacyLlmModel).trim();
-    if (!out[lp].baseUrl && legacyLlmBaseUrl) out[lp].baseUrl = String(legacyLlmBaseUrl).trim();
-  }
-  return out;
-}
-
-function getConfiguredProviders(s) {
-  const vault = s.providerVault || {};
-  const map = {};
-  for (const p of ["gemini", "openai", "openrouter", "deepseek", "xai", "groq", "ollama"]) {
-    const entry = vault[p] || {};
-    if (p === "ollama") {
-      map[p] = true;
-    } else if (p === "gemini") {
-      map[p] = Boolean((entry.apiKey || s.geminiApiKey || "").trim());
-    } else {
-      map[p] = Boolean((entry.apiKey || (s.llmProvider === p ? s.llmApiKey : "") || "").trim());
-    }
-  }
-  return map;
-}
-
-async function openActivitySidebar() {
-  return openActivitySidebarSync(lastActiveWindowId);
-}
 
 async function loadSettings() {
   const stored = await chrome.storage.local.get([...Object.keys(DEFAULTS), "lastCopiedText", "clipHistory"]);
   const { lastCopiedText: storedClip, clipHistory: storedHist, ...settingKeys } = stored;
   settings = { ...DEFAULTS, ...settingKeys };
-  settings.providerVault = mergeVault(
-    DEFAULTS.providerVault,
-    settingKeys.providerVault,
-    settings.geminiApiKey,
-    settings.llmProvider,
-    settings.llmApiKey,
-    settings.llmModel,
-    settings.llmBaseUrl
-  );
-  if (!settings.geminiApiKey && settings.providerVault.gemini.apiKey) {
-    settings.geminiApiKey = settings.providerVault.gemini.apiKey;
-  }
   if (typeof storedClip === "string") lastCopiedText = storedClip;
   if (Array.isArray(storedHist)) clipHistory = storedHist;
-  syncSidePanelBehavior();
   updateBadge();
   return settings;
 }
@@ -218,18 +66,7 @@ function sanitizeForContent(s) {
     ambientLevel: s.ambientLevel,
     customVocab: s.customVocab,
     autoCopy: s.autoCopy !== false,
-    copyMode: s.copyMode || "session",
-    appMode: s.appMode || "typing",
-    confirmRisky: s.confirmRisky !== false,
-    speakReplies: Boolean(s.speakReplies),
-    quietMode: s.quietMode !== false,
-    execMode: s.execMode || "act",
-    requireWakeWord: Boolean(s.requireWakeWord),
-    geminiVoice: s.geminiVoice || "Kore",
-    voiceStyle: s.voiceStyle || "",
-    maxSteps: s.maxSteps || 16,
-    safetyMode: s.safetyMode || "ask",
-    llmProvider: s.llmProvider || "gemini"
+    copyMode: s.copyMode || "session"
   };
 }
 
@@ -268,38 +105,8 @@ function scheduleSessionCopy(tabId, chunk, immediate = false) {
 }
 
 async function saveSettings(patch) {
-  const next = { ...settings, ...patch };
-  // Keep legacy keys and Multi-Key Vault synced seamlessly
-  const mergedVault = mergeVault(
-    DEFAULTS.providerVault,
-    patch.providerVault || next.providerVault,
-    patch.geminiApiKey !== undefined ? patch.geminiApiKey : next.geminiApiKey,
-    next.llmProvider,
-    patch.llmApiKey !== undefined ? patch.llmApiKey : next.llmApiKey,
-    patch.llmModel !== undefined ? patch.llmModel : next.llmModel,
-    patch.llmBaseUrl !== undefined ? patch.llmBaseUrl : next.llmBaseUrl
-  );
-  if (patch.geminiApiKey !== undefined) {
-    mergedVault.gemini.apiKey = String(patch.geminiApiKey || "").trim();
-  } else if (patch.providerVault && patch.providerVault.gemini && patch.providerVault.gemini.apiKey !== undefined) {
-    next.geminiApiKey = String(patch.providerVault.gemini.apiKey || "").trim();
-  }
-  const lp = String(next.llmProvider || "").toLowerCase();
-  if (lp && lp !== "gemini" && mergedVault[lp]) {
-    if (patch.llmApiKey !== undefined) mergedVault[lp].apiKey = String(patch.llmApiKey || "").trim();
-    else if (patch.providerVault && patch.providerVault[lp] && patch.providerVault[lp].apiKey !== undefined) {
-      next.llmApiKey = String(patch.providerVault[lp].apiKey || "").trim();
-    }
-  }
-  next.providerVault = mergedVault;
-  settings = next;
-  await chrome.storage.local.set({
-    ...patch,
-    geminiApiKey: settings.geminiApiKey,
-    llmApiKey: settings.llmApiKey,
-    providerVault: settings.providerVault
-  });
-  syncSidePanelBehavior();
+  settings = { ...settings, ...patch };
+  await chrome.storage.local.set(patch);
   updateBadge();
   await syncOffscreen();
   syncGlobalMic();
@@ -314,10 +121,6 @@ function updateBadge() {
   } else if (settings.muted) {
     chrome.action.setBadgeText({ text: "M" });
     chrome.action.setBadgeBackgroundColor({ color: "#64748B" });
-  } else if (settings.appMode === "agent") {
-    const awake = Date.now() < agentAwakeUntil || agentRunning;
-    chrome.action.setBadgeText({ text: awake ? "AI" : "HEY" });
-    chrome.action.setBadgeBackgroundColor({ color: awake ? "#7C3AED" : "#2563EB" });
   } else if (focusedTarget) {
     chrome.action.setBadgeText({ text: "●" });
     chrome.action.setBadgeBackgroundColor({ color: "#DC2626" });
@@ -328,296 +131,6 @@ function updateBadge() {
     chrome.action.setBadgeText({ text: "ON" });
     chrome.action.setBadgeBackgroundColor({ color: "#2563EB" });
   }
-}
-
-function speakViaEngine(text) {
-  if (!settings.speakReplies || !text || globalMicTabId == null) return;
-  chrome.tabs.sendMessage(globalMicTabId, {
-    type: "global:speak",
-    text: String(text),
-    apiKey: (settings.geminiApiKey || "").trim(),
-    voice: settings.geminiVoice || "Kore",
-    style: settings.voiceStyle || ""
-  }).catch(() => {});
-}
-
-async function handleAgentVoiceInput(rawText) {
-  if (!settings.enabled || settings.muted || settings.appMode !== "agent") return;
-  if (sidePanelMicActive) return; // Side panel mic owns this turn — never double-trigger!
-  const text = String(rawText || "").trim();
-  if (!text) return;
-
-  // Drop self-echo from Trisha's own speaker output (prevents two-agent conversation loop!)
-  const lowText = text.toLowerCase();
-  if (lastAgentReply.text && Date.now() - lastAgentReply.at < 12000) {
-    const lowRep = lastAgentReply.text.toLowerCase();
-    if (lowText.length >= 8 && (lowRep.includes(lowText) || lowText.includes(lowRep.slice(0, Math.min(28, lowRep.length))))) {
-      return;
-    }
-  }
-
-  // Deduplicate identical phrase heard twice within 3s
-  if (lowText === lastVoiceCmd.text && Date.now() - lastVoiceCmd.at < 3000) {
-    return;
-  }
-  lastVoiceCmd = { text: lowText, at: Date.now() };
-
-  // Answer pending confirmation / hand-off by voice ("yes" / "haan" / "no" / "nahi")
-  if (agentAskingQuestion) {
-    if (TrishaWake.isYes(text)) {
-      agentAskingQuestion = false;
-      agentAnswerConfirm(true);
-      return;
-    }
-    if (TrishaWake.isNo(text)) {
-      agentAskingQuestion = false;
-      agentAnswerConfirm(false);
-      return;
-    }
-  }
-
-  const wake = TrishaWake.splitWake(text);
-  const awake = Date.now() < agentAwakeUntil;
-
-  if (TrishaWake.isStop(text) && (awake || agentRunning || wake.called || !settings.requireWakeWord)) {
-    agentStopNow();
-    const tab = await agentActiveTab();
-    if (tab && tab.id != null) {
-      sendToTopFrame(tab.id, { type: "trisha:pillState", mode: "idle", text: "Stopped", detail: "" });
-    }
-    updateBadge();
-    return;
-  }
-
-  if (TrishaWake.isSleep(text) && (awake || wake.called)) {
-    agentAwakeUntil = 0;
-    agentStopNow();
-    const tab = await agentActiveTab();
-    if (tab && tab.id != null) {
-      sendToTopFrame(tab.id, { type: "trisha:pillState", mode: "idle", text: 'Say "Hey Trisha"', detail: "" });
-    }
-    updateBadge();
-    return;
-  }
-
-  // Only block non-wake utterances if user explicitly turned ON "Require Hey Trisha wake word"
-  if (settings.requireWakeWord && !wake.called && !awake) {
-    return;
-  }
-
-  // Wake up & keep awake for 30s follow-up window
-  agentAwakeUntil = Date.now() + 30000;
-  updateBadge();
-
-  const command = wake.called ? wake.command : text;
-  if (!command) {
-    const tab = await agentActiveTab();
-    if (tab && tab.id != null) {
-      sendToTopFrame(tab.id, { type: "trisha:pillState", mode: "listening", text: "Yes? Boliye…", detail: "" });
-    }
-    speakViaEngine("Ji, boliye?");
-    return;
-  }
-
-  await dispatchAgentCommand(command);
-}
-
-async function dispatchAgentCommand(command, extraOpts = {}) {
-  // Critical MV3 fix: ALWAYS load persisted settings from storage (service worker may have just woken up!)
-  await loadSettings();
-  const vault = settings.providerVault || {};
-  const provider = (extraOpts.provider || settings.llmProvider || "gemini").toLowerCase();
-  const entry = vault[provider] || {};
-
-  // Read from Multi-Key Vault first, with legacy single-key fallback
-  const apiKey = (
-    entry.apiKey ||
-    (provider === "gemini" ? settings.geminiApiKey : (settings.llmProvider === provider ? settings.llmApiKey : "")) ||
-    ""
-  ).trim();
-  const model = (
-    extraOpts.model ||
-    entry.model ||
-    (provider === "gemini" ? settings.geminiModel : (settings.llmProvider === provider ? settings.llmModel : "")) ||
-    (provider === "gemini" ? "auto" : "")
-  ).trim();
-  const baseUrl = (entry.baseUrl || (settings.llmProvider === provider ? settings.llmBaseUrl : "") || "").trim();
-
-  const pushPill = (mode, text, detail, extra = {}) => {
-    chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([tab]) => {
-      if (tab && tab.id != null && tab.id !== globalMicTabId) {
-        sendToTopFrame(tab.id, { type: "trisha:pillState", mode, text, detail, ...extra });
-      }
-    }).catch(() => {});
-  };
-
-  if (provider !== "ollama" && !apiKey) {
-    const errMsg = `No API key saved for "${provider}". Open Settings (⚙) → Multi-Key Vault, paste your ${provider} API key, and click Save Settings.`;
-    activityState = {
-      running: false,
-      status: "error",
-      command,
-      provider,
-      model: model || "auto",
-      step: 0,
-      maxSteps: settings.maxSteps || 16,
-      steps: [],
-      reply: errMsg,
-      pendingPrompt: null
-    };
-    emitActivity();
-    pushPill("warning", `Add ${provider} API key`, "Open Trisha Settings → Multi-Key Vault");
-    return;
-  }
-
-  // Unique run token: if a newer command starts, this older run can NEVER emit UI updates or speak!
-  const mySeq = ++activeDispatchSeq;
-  const isCurrent = () => mySeq === activeDispatchSeq;
-
-  const runStartedAt = Date.now();
-  agentAwakeUntil = Date.now() + 30000;
-  activityState = {
-    running: true,
-    status: "running",
-    command,
-    provider,
-    model: model || "auto",
-    execMode: settings.execMode || "act",
-    step: 0,
-    maxSteps: settings.maxSteps || 40,
-    plan: extraOpts.initialPlan || null,
-    paused: false,
-    totalMs: 0,
-    steps: [],
-    reply: "",
-    pendingPrompt: null
-  };
-  emitActivity();
-  updateBadge();
-
-  await runTrishaBrowserAgent(
-    command,
-    {
-      provider,
-      baseUrl,
-      apiKey,
-      model,
-      maxSteps: settings.maxSteps || 40,
-      confirmRisky: settings.confirmRisky !== false,
-      safetyMode: settings.safetyMode || "ask",
-      execMode: settings.execMode || "act",
-      siteRules: Array.isArray(settings.siteRules) ? settings.siteRules : [],
-      userMemory: settings.userMemory || "",
-      attachedImage: extraOpts.attachedImage || null,
-      initialPlan: extraOpts.initialPlan || null,
-      useAgentTabGroup: Boolean(settings.useAgentTabGroup)
-    },
-    {
-      onModel: (prov, mod) => {
-        if (!isCurrent()) return;
-        activityState.provider = prov;
-        activityState.model = mod;
-        emitActivity();
-      },
-      onPlan: (plan) => {
-        if (!isCurrent()) return;
-        activityState.plan = plan;
-        emitActivity();
-      },
-      onStep: (entry, step, maxSteps) => {
-        if (!isCurrent()) return;
-        activityState.step = step;
-        activityState.maxSteps = maxSteps;
-        const idx = activityState.steps.findIndex((s) => s.step === entry.step && s.tool === entry.tool && s.ts === entry.ts);
-        if (idx >= 0) activityState.steps[idx] = { ...entry };
-        else activityState.steps.push({ ...entry });
-        emitActivity();
-      },
-      onStatus: (mode, text, detail) => {
-        if (!isCurrent()) return;
-        if (mode === "warning" && text === "Error") {
-          activityState.running = false;
-          activityState.status = "error";
-          activityState.reply = detail || "Error";
-          emitActivity();
-        }
-        pushPill(mode, text, detail);
-      },
-      onReply: (reply, meta = {}) => {
-        if (!isCurrent()) return;
-        agentAwakeUntil = Date.now() + 30000;
-        lastAgentReply = { text: String(reply || ""), at: Date.now() };
-        activityState.running = false;
-        activityState.paused = Boolean(meta && meta.paused);
-        if (meta && meta.plan) activityState.plan = meta.plan;
-        activityState.status = meta && meta.paused ? "paused" : (agentStopRequested ? "stopped" : "done");
-        activityState.totalMs = Date.now() - runStartedAt;
-        activityState.reply = reply;
-        activityState.pendingPrompt = null;
-        emitActivity();
-        pushPill("typing", meta && meta.paused ? "Paused" : "Trisha", reply, { lingerMs: Math.min(10000, Math.max(3000, 2200 + reply.length * 40)) });
-        // FreeFall-style: only speak aloud when user turns ON Speak Replies (and not in Quiet mode)!
-        if (!settings.quietMode && settings.speakReplies) {
-          speakViaEngine(reply);
-        }
-        updateBadge();
-      },
-      copyText: (tabId, text) => {
-        saveClip(text);
-        sendToTopFrame(tabId, { type: "trisha:copyText", text, auto: true });
-      },
-      askConfirm: async (tabId, question) => {
-        agentAskingQuestion = true;
-        activityState.status = "waiting";
-        activityState.pendingPrompt = { title: "Needs your OK", text: question };
-        emitActivity();
-        pushPill("warning", "Needs your OK", question, { confirmButtons: true });
-        return new Promise((resolve) => {
-          agentPendingConfirm = (allow) => {
-            agentAskingQuestion = false;
-            activityState.status = "running";
-            activityState.pendingPrompt = null;
-            emitActivity();
-            pushPill("typing", allow ? "Continuing…" : "Skipped", "");
-            resolve(allow);
-          };
-          setTimeout(() => {
-            if (agentPendingConfirm) {
-              const fn = agentPendingConfirm;
-              agentPendingConfirm = null;
-              fn(false);
-            }
-          }, 45000);
-        });
-      },
-      askHandoff: async (tabId, message) => {
-        agentAskingQuestion = true;
-        activityState.status = "waiting";
-        activityState.pendingPrompt = { title: "Your turn (Login/CAPTCHA)", text: message };
-        emitActivity();
-        pushPill("warning", "Your turn (Login/CAPTCHA)", message, { confirmButtons: true });
-        speakViaEngine(message);
-        return new Promise((resolve) => {
-          agentPendingConfirm = (allow) => {
-            agentAskingQuestion = false;
-            activityState.status = "running";
-            activityState.pendingPrompt = null;
-            emitActivity();
-            pushPill("typing", allow ? "Resuming…" : "Cancelled", "");
-            resolve(allow);
-          };
-          setTimeout(() => {
-            if (agentPendingConfirm) {
-              const fn = agentPendingConfirm;
-              agentPendingConfirm = null;
-              fn(false);
-            }
-          }, 120000);
-        });
-      }
-    }
-  );
-  updateBadge();
 }
 
 // Auto-inject into ALL already-open web tabs so users never have to manually refresh every tab!
@@ -715,11 +228,10 @@ async function syncOffscreen() {
 // ---------- Global Free Mic Engine (engine.html pinned tab) ----------
 function globalConfigPayload() {
   return {
-    enabled: settings.enabled && (settings.engine === "webspeech" || settings.appMode === "agent"),
+    enabled: settings.enabled && settings.engine === "webspeech",
     muted: settings.muted,
     language: settings.language,
     engine: settings.engine,
-    appMode: settings.appMode || "typing",
     focusActive: Boolean(focusedTarget)
   };
 }
@@ -733,6 +245,12 @@ function syncGlobalMic() {
 }
 
 async function openOrFocusGlobalMicTab() {
+  // Always ensure Free Web Speech engine is selected
+  if (settings.engine !== "webspeech") {
+    settings.engine = "webspeech";
+    await chrome.storage.local.set({ engine: "webspeech" });
+    await closeOffscreen();
+  }
   if (!settings.enabled) {
     settings.enabled = true;
     await chrome.storage.local.set({ enabled: true });
@@ -742,7 +260,7 @@ async function openOrFocusGlobalMicTab() {
     await chrome.storage.local.set({ muted: false });
   }
 
-  // Close any duplicate engine.html tabs so ONLY ONE mic/TTS engine can ever run!
+  // Close any duplicate engine.html tabs so only ONE global mic runs!
   const existing = await chrome.tabs.query({ url: ENGINE_URL });
   if (existing && existing.length > 0) {
     globalMicTabId = existing[0].id;
@@ -751,7 +269,7 @@ async function openOrFocusGlobalMicTab() {
         try { await chrome.tabs.remove(extra.id); } catch {}
       }
     }
-    await chrome.tabs.update(globalMicTabId, { pinned: true, autoDiscardable: false, active: !globalMicReady });
+    await chrome.tabs.update(globalMicTabId, { active: !globalMicReady, pinned: true, autoDiscardable: false });
     syncGlobalMic();
     return globalMicTabId;
   }
@@ -843,8 +361,7 @@ function deliverFinalText(text) {
 }
 
 // Track tab / window switches accurately — immediately release mic on ALL inactive tabs!
-chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
-  if (typeof windowId === "number") lastActiveWindowId = windowId;
+chrome.tabs.onActivated.addListener(({ tabId }) => {
   if (focusedTarget && focusedTarget.tabId !== tabId) {
     focusedTarget = null;
     updateBadge();
@@ -870,36 +387,17 @@ chrome.windows.onFocusChanged.addListener((windowId) => {
     notifyFocusToEngines(false);
     // Force every website tab to stop hardware mic immediately when Chrome loses focus
     forceIdleOtherTabs(-1, null);
-  } else if (typeof windowId === "number") {
-    lastActiveWindowId = windowId;
   }
 });
 
-// Keyboard shortcuts — call sidePanel.open() SYNCHRONOUSLY BEFORE any await so Chrome keeps the user gesture!
-chrome.commands.onCommand.addListener((command) => {
-  if (command === "open-sidebar") {
-    openActivitySidebarSync(lastActiveWindowId);
-    return;
+// Keyboard shortcuts
+chrome.commands.onCommand.addListener(async (command) => {
+  await loadSettings();
+  if (command === "toggle-enabled") {
+    await saveSettings({ enabled: !settings.enabled });
+  } else if (command === "toggle-mute") {
+    await saveSettings({ muted: !settings.muted });
   }
-  if (command === "switch-mode") {
-    const willEnterAgent = settings.appMode !== "agent";
-    if (willEnterAgent) openActivitySidebarSync(lastActiveWindowId);
-    loadSettings().then(async () => {
-      const nextMode = settings.appMode === "agent" ? "typing" : "agent";
-      await saveSettings({ appMode: nextMode });
-      if (nextMode === "agent") {
-        await openOrFocusGlobalMicTab();
-      }
-    });
-    return;
-  }
-  loadSettings().then(async () => {
-    if (command === "toggle-enabled") {
-      await saveSettings({ enabled: !settings.enabled });
-    } else if (command === "toggle-mute") {
-      await saveSettings({ muted: !settings.muted });
-    }
-  });
 });
 
 // Runtime messages
@@ -926,46 +424,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         activeModels,
         lastError,
         lastCopiedText,
-        clipHistory,
-        activity: activityState,
-        configuredProviders: getConfiguredProviders(s)
+        clipHistory
       });
     });
     return true;
-  }
-
-  if (msg.type === "trisha:openSidebar") {
-    openActivitySidebarSync(msg.windowId ?? lastActiveWindowId).then((r) => sendResponse(r));
-    return true;
-  }
-
-  if (msg.type === "trisha:getActiveTabInfo") {
-    agentActiveTab().then((tab) => {
-      sendResponse({
-        ok: Boolean(tab),
-        title: (tab && tab.title) || "",
-        url: (tab && (tab.url || tab.pendingUrl)) || ""
-      });
-    }).catch(() => sendResponse({ ok: false, title: "", url: "" }));
-    return true;
-  }
-
-  if (msg.type === "trisha:clearActivity") {
-    activityState = {
-      running: false,
-      status: "idle",
-      command: "",
-      provider: "",
-      model: "",
-      step: 0,
-      maxSteps: settings.maxSteps || 16,
-      steps: [],
-      reply: "",
-      pendingPrompt: null
-    };
-    emitActivity();
-    sendResponse({ ok: true });
-    return false;
   }
 
   if (msg.type === "trisha:recordClip" && msg.text) {
@@ -996,107 +458,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
-  if (msg.type === "trisha:getSessions") {
-    chrome.storage.local.get("agentSessions").then((s) => {
-      sendResponse({ sessions: Array.isArray(s.agentSessions) ? s.agentSessions : [] });
-    });
-    return true;
-  }
-
-  if (msg.type === "trisha:clearSessions") {
-    chrome.storage.local.set({ agentSessions: [] }).then(() => sendResponse({ ok: true }));
-    return true;
-  }
-
-  if (msg.type === "trisha:switchMode") {
-    const nextMode = msg.appMode === "agent" ? "agent" : "typing";
-    loadSettings().then(() => saveSettings({ appMode: nextMode })).then(async (s) => {
-      if (nextMode === "agent") {
-        await openOrFocusGlobalMicTab();
-      } else {
-        agentAwakeUntil = 0;
-        agentStopNow();
-      }
-      sendResponse({ ok: true, appMode: s.appMode });
-    });
-    return true;
-  }
-
-  if (msg.type === "trisha:runAgentCommand" && msg.text) {
-    dispatchAgentCommand(msg.text, {
-      provider: msg.provider || "",
-      model: msg.model || "",
-      attachedImage: msg.attachedImage || null
-    }).catch((e) => {
-      activityState.running = false;
-      activityState.status = "error";
-      activityState.reply = String((e && e.message) || e);
-      emitActivity();
-    });
-    sendResponse({ ok: true });
-    return false;
-  }
-
-  if (msg.type === "trisha:continueAgent") {
-    const prevCmd = activityState.command || "Continue completing the remaining checklist steps.";
-    const prevPlan = activityState.plan || null;
-    dispatchAgentCommand(
-      `Continue the task from the current browser state until ALL checklist items are done and return all requested outputs.\nOriginal request: ${prevCmd}`,
-      {
-        provider: activityState.provider || "",
-        model: activityState.model || "",
-        initialPlan: prevPlan
-      }
-    ).catch((e) => {
-      activityState.running = false;
-      activityState.status = "error";
-      activityState.reply = String((e && e.message) || e);
-      emitActivity();
-    });
-    sendResponse({ ok: true });
-    return false;
-  }
-
-  if (msg.type === "trisha:captureTab") {
-    agentActiveTab().then(async (tab) => {
-      if (!tab || tab.windowId == null) {
-        sendResponse({ ok: false, error: "No active tab" });
-        return;
-      }
-      try {
-        const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 65 });
-        sendResponse({ ok: true, dataUrl, title: tab.title || tab.url });
-      } catch (e) {
-        sendResponse({ ok: false, error: String((e && e.message) || e) });
-      }
-    });
-    return true;
-  }
-
-  if (msg.type === "trisha:confirmReply") {
-    agentAskingQuestion = false;
-    agentAnswerConfirm(Boolean(msg.allow));
-    sendResponse({ ok: true });
-    return false;
-  }
-
-  if (msg.type === "trisha:stopAgent") {
-    activeDispatchSeq += 1;
-    agentAwakeUntil = 0;
-    agentStopNow();
-    sendResponse({ ok: true });
-    return false;
-  }
-
-  if (msg.type === "trisha:sidePanelMic") {
-    sidePanelMicActive = Boolean(msg.active);
-    if (globalMicTabId != null) {
-      chrome.tabs.sendMessage(globalMicTabId, { type: "global:sidePanelMic", active: sidePanelMicActive }).catch(() => {});
-    }
-    sendResponse({ ok: true });
-    return false;
-  }
-
   if (msg.type === "trisha:openGlobalMic") {
     openOrFocusGlobalMicTab().then((tabId) => sendResponse({ ok: true, tabId }));
     return true;
@@ -1113,7 +474,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   if (msg.type === "trisha:toggleEnabled") {
-    saveSettings({ enabled: !settings.enabled }).then((s) => sendResponse({ ok: true, enabled: s.enabled }));
+    loadSettings().then(() => saveSettings({ enabled: !settings.enabled })).then((s) => sendResponse({ ok: true, enabled: s.enabled }));
     return true;
   }
 
@@ -1228,22 +589,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   if (msg.type === "global:final") {
-    loadSettings().then(() => {
-      if (settings.appMode === "agent") {
-        handleAgentVoiceInput(msg.text);
-      } else {
-        deliverFinalText(msg.text);
-      }
-    });
-    return false;
-  }
-
-  if (msg.type === "global:agentHeard") {
-    loadSettings().then(() => {
-      if (settings.appMode === "agent") {
-        handleAgentVoiceInput(msg.text);
-      }
-    });
+    loadSettings().then(() => deliverFinalText(msg.text));
     return false;
   }
 
