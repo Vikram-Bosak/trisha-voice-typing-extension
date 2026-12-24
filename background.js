@@ -19,7 +19,8 @@ const DEFAULTS = {
   ambientLevel: true,
   customVocab: "",
   autoCopy: true,
-  copyMode: "session" // "session" (copy full burst when you pause/stop) | "phrase" (copy each finalized chunk)
+  copyMode: "session", // "session" (copy full burst when you pause/stop) | "phrase" (copy each finalized chunk)
+  remoteDesktopSync: true // Chrome Remote Desktop-only: forward auto-copy to the remote PC's clipboard
 };
 
 const OFFSCREEN_URL = "offscreen.html";
@@ -66,7 +67,8 @@ function sanitizeForContent(s) {
     ambientLevel: s.ambientLevel,
     customVocab: s.customVocab,
     autoCopy: s.autoCopy !== false,
-    copyMode: s.copyMode || "session"
+    copyMode: s.copyMode || "session",
+    remoteDesktopSync: s.remoteDesktopSync !== false
   };
 }
 
@@ -92,7 +94,14 @@ function scheduleSessionCopy(tabId, chunk, immediate = false) {
     if (!full) return;
     saveClip(full);
     if (settings.autoCopy !== false && typeof tabId === "number") {
-      sendToTopFrame(tabId, { type: "trisha:copyText", text: full, auto: true });
+      // On Chrome Remote Desktop the content script already copied + synced the exact
+      // formatted text to the remote clipboard, so skip the redundant local re-copy.
+      sendToTopFrame(tabId, {
+        type: "trisha:copyText",
+        text: full,
+        auto: true,
+        skipCrd: settings.remoteDesktopSync !== false
+      });
     }
   };
 

@@ -9,6 +9,7 @@
   window.__trishaVoiceTypingLoaded = true;
 
   const IS_TOP = window === window.top;
+  const IS_CRD_HOST = /^remotedesktop\.google\.com$/i.test(location.hostname);
   const ALLOWED_INPUT_TYPES = new Set(["", "text", "search", "email", "url", "tel", "number"]);
   const BLOCKED_AUTOCOMPLETE = /(?:password|cc-number|cc-csc|cc-exp|one-time-code)/i;
 
@@ -36,7 +37,8 @@
     ambientLevel: true,
     customVocab: "",
     autoCopy: true,
-    copyMode: "session"
+    copyMode: "session",
+    remoteDesktopSync: true
   };
 
   let activeEditable = null;
@@ -188,7 +190,7 @@
     return text;
   }
 
-  function insertTextAtCursor(rawText) {
+  function insertTextAtCursorDom(rawText) {
     const target = getEditableTarget() || activeEditable;
     if (!target || !document.contains(target)) return false;
     if (!settings.enabled || settings.muted) return false;
@@ -336,6 +338,82 @@
 
     setTimeout(() => { isInternalClipboardOp = false; }, 120);
     return ok;
+  }
+
+  // =========================================================================
+  // 2.6 Chrome Remote Desktop Clipboard Bridge (CRD-ONLY, auto-enabled)
+  //     The CRD web client forwards the LOCAL clipboard to the REMOTE host
+  //     clipboard when a 'paste' / Ctrl+V event occurs inside an active remote
+  //     session. Plain navigator.clipboard.writeText() never triggers that
+  //     channel, so this bridge fires it automatically on every dictated chunk.
+  //     All other websites keep the exact original behaviour.
+  // =========================================================================
+  function crdSessionFrame() {
+    if (!IS_CRD_HOST || settings.remoteDesktopSync === false || settings.autoCopy === false) return false;
+    // Only the frame rendering the remote desktop surface acts (no double paste).
+    return Boolean(document.querySelector("canvas, video"));
+  }
+
+  function crdEventTarget() {
+    return deepActiveElement() || document.querySelector("canvas, video") || document.body || document.documentElement;
+  }
+
+  async function crdDeliverSpoken(rawText) {
+    let formatted = String(rawText || "").trim();
+    if (!formatted) return false;
+    try {
+      const editable = getEditableTarget() || activeEditable;
+      if (editable) formatted = formatForInsert(editable, rawText) || formatted;
+    } catch {}
+    lastSpokenText = formatted;
+
+    // 1) Same auto-copy as everywhere else -> local OS clipboard
+    await copyTextToClipboard(formatted);
+
+    if (!crdSessionFrame()) return false;
+
+    const targetEl = crdEventTarget();
+    const dt = new DataTransfer();
+    dt.setData("text/plain", formatted);
+
+    // 2) CRD's paste handler reads the local clipboard and forwards it to the
+    //    host, which sets the REMOTE clipboard and pastes into the remote app.
+    const pasteEvt = new ClipboardEvent("paste", {
+      bubbles: true, cancelable: true, composed: true, clipboardData: dt
+    });
+    targetEl.dispatchEvent(pasteEvt);
+    let handled = pasteEvt.defaultPrevented;
+
+    // 3) Some CRD builds watch Ctrl+V keydown instead of the 'paste' event.
+    if (!handled) {
+      const keyOpts = {
+        key: "v", code: "KeyV", keyCode: 86, which: 86,
+        ctrlKey: true, bubbles: true, cancelable: true, composed: true
+      };
+      const keyDown = new KeyboardEvent("keydown", keyOpts);
+      targetEl.dispatchEvent(keyDown);
+      targetEl.dispatchEvent(new KeyboardEvent("keyup", keyOpts));
+      handled = keyDown.defaultPrevented;
+    }
+
+    if (handled) {
+      // CRD consumed it -> do NOT also insertText (that would duplicate text).
+      if (IS_TOP && pill) pill.flashCopied();
+      return true;
+    }
+
+    // CRD ignored synthetic events -> keep 100% original typing behaviour.
+    return false;
+  }
+
+  function insertTextAtCursor(rawText) {
+    if (IS_CRD_HOST && settings.remoteDesktopSync !== false && settings.autoCopy !== false) {
+      crdDeliverSpoken(rawText).then((handled) => {
+        if (!handled) insertTextAtCursorDom(rawText);
+      }).catch(() => insertTextAtCursorDom(rawText));
+      return true;
+    }
+    return insertTextAtCursorDom(rawText);
   }
 
   // =========================================================================
@@ -1253,6 +1331,9 @@
     }
 
     if (msg.type === "trisha:copyText" && IS_TOP && msg.text) {
+      // On Chrome Remote Desktop, crdDeliverSpoken() already copied + synced the
+      // exact formatted text; avoid overwriting the local clipboard with raw text.
+      if (IS_CRD_HOST && msg.skipCrd && settings.remoteDesktopSync !== false) return;
       lastSpokenText = msg.text.trim();
       copyTextToClipboard(lastSpokenText).then((ok) => {
         if (ok && pill) pill.flashCopied();
