@@ -27,26 +27,26 @@
 
   <main>
     <section class="cl-hero wrap">
-      <span class="pill-badge">Release History • Complete Record (v1.0.0 → v4.0.0)</span>
+      <span class="pill-badge">Release History • Complete Record (v1.0.0 → v4.0.1)</span>
       <h1>Trisha Extension <span class="grad-text">Changelog</span></h1>
       <p class="lead">
-        हर वर्जन में कौन-सा नया फीचर जुड़ा, क्या अपडेट हुआ और कौन-सी समस्या ठीक की गई — सभी 20 रिलीज़ का पूरा इतिहास नीचे दर्ज है।
+        हर वर्जन में कौन-सा नया फीचर जुड़ा, क्या अपडेट हुआ और कौन-सी समस्या ठीक की गई — सभी 21 रिलीज़ का पूरा इतिहास नीचे दर्ज है।
       </p>
 
       <div class="cta-row">
-        <a class="btn btn-primary" href="./downloads/trisha-voice-typing-extension-v4.0.0.zip" download="trisha-voice-typing-extension-v4.0.0.zip">
-          Download Latest v4.0.0 (.zip)
+        <a class="btn btn-primary" href="./downloads/trisha-voice-typing-extension-v4.0.1.zip" download="trisha-voice-typing-extension-v4.0.1.zip">
+          Download Latest v4.0.1 (.zip)
         </a>
         <a class="btn btn-ghost" href="./index.html">← वापस Home पेज पर</a>
       </div>
 
       <div class="cl-stats">
         <div class="cl-stat">
-          <strong>20</strong>
+          <strong>21</strong>
           <span>कुल रिलीज़ (Releases)</span>
         </div>
         <div class="cl-stat">
-          <strong>v4.0.0</strong>
+          <strong>v4.0.1</strong>
           <span>लेटेस्ट वर्जन (Pure Voice)</span>
         </div>
         <div class="cl-stat">
@@ -63,22 +63,45 @@
     <section class="wrap" style="padding-bottom: 56px;">
       <div class="cl-controls">
         <div class="cl-filters" role="group" aria-label="Filter releases">
-          <button class="mode-btn active" type="button" data-filter="all">All (20)</button>
+          <button class="mode-btn active" type="button" data-filter="all">All (21)</button>
           <button class="mode-btn" type="button" data-filter="major">Major</button>
           <button class="mode-btn" type="button" data-filter="feature">Feature</button>
           <button class="mode-btn" type="button" data-filter="fix">Fix</button>
         </div>
         <input id="clSearch" class="cl-search" type="search" placeholder="वर्जन या फीचर खोजें (उदा: Gemini, firewall, copy)…" aria-label="Search changelog">
-        <span id="clCount" class="cl-count">20 में से 20 वर्जन दिख रहे हैं</span>
+        <span id="clCount" class="cl-count">21 में से 21 वर्जन दिख रहे हैं</span>
       </div>
 
       <div id="clTimeline" class="cl-timeline">
+        <!-- v4.0.1 -->
+        <article id="v4.0.1" class="cl-entry is-latest" data-type="feature fix">
+          <div class="cl-head">
+            <div class="cl-title-row">
+              <span class="cl-ver">v4.0.1</span>
+              <span class="cl-badge cl-feat">Feature • Fix • Latest</span>
+              <span class="cl-date">2026-12-24</span>
+              <span class="cl-hash">7c5b88c</span>
+            </div>
+          </div>
+          <h2>Chrome Remote Desktop Auto-Copy + Stray "v" Keystroke Fix</h2>
+          <ul>
+            <li><strong>Chrome Remote Desktop Auto-Copy Bridge (नया फीचर):</strong> <code>remotedesktop.google.com</code> पर बोलकर टाइप करते ही बोला हुआ टेक्स्ट लोकल क्लिपबोर्ड के साथ-साथ <strong>रिमोट PC के क्लिपबोर्ड</strong> में भी अपने आप चला जाता है। CRD के पेस्ट चैनल को हर बोले गए चंक पर ट्रिगर किया जाता है, और डुप्लिकेट टाइपिंग से बचने के लिए पेस्ट स्वीकार होने पर <code>insertText</code> रोक दिया जाता है।</li>
+            <li><strong>Settings टॉगल:</strong> "Chrome Remote Desktop Auto-Copy" (डिफ़ॉल्ट ON) — सिर्फ़ CRD टैब पर लागू, बाकी सभी वेबसाइटों का व्यवहार बिल्कुल वैसा ही।</li>
+            <li><strong>Stray "v" फिक्स:</strong> सिंथेटिक <code>Ctrl+V</code> keydown हटाया गया जो CRD द्वारा रिमोट पर अकेला <code>v</code> टाइप करवा रहा था; अब सिर्फ़ सुरक्षित <code>ClipboardEvent('paste')</code> आज़माया जाता है और अस्वीकार होने पर पुरानी सही टाइपिंग चालू रहती है।</li>
+            <li><strong>Package अपडेट:</strong> नया डाउनलोड <code>trisha-voice-typing-extension-v4.0.1.zip</code>, <code>manifest.json</code>, पॉपअप/ऑप्शन्स वर्ज़न बैज, लैंडिंग पेज और चेंजलॉग सब v4.0.1 पर अपडेट।</li>
+          </ul>
+          <div class="cl-entry-footer">
+            <a class="cl-btn cl-btn-dl" href="./downloads/trisha-voice-typing-extension-v4.0.1.zip" download="trisha-voice-typing-extension-v4.0.1.zip">⬇ Download v4.0.1 .zip</a>
+            <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/tag/v4.0.1" target="_blank" rel="noopener">Release Notes ↗</a>
+          </div>
+        </article>
+
         <!-- v4.0.0 -->
-        <article id="v4.0.0" class="cl-entry is-latest" data-type="major fix">
+        <article id="v4.0.0" class="cl-entry" data-type="major fix">
           <div class="cl-head">
             <div class="cl-title-row">
               <span class="cl-ver">v4.0.0</span>
-              <span class="cl-badge cl-major">Pure Voice Typing • Latest</span>
+              <span class="cl-badge cl-major">Pure Voice Typing</span>
               <span class="cl-date">2026-12-23</span>
             </div>
           </div>
@@ -546,11 +569,11 @@
 
   <footer class="footer wrap">
     <div>
-      <strong>Trisha Voice Typing</strong> • Complete Changelog (v1.0.0 – v4.0.0)
+      <strong>Trisha Voice Typing</strong> • Complete Changelog (v1.0.0 – v4.0.1)
     </div>
     <div class="footer-links">
       <a href="./index.html">Home</a>
-      <a href="./downloads/trisha-voice-typing-extension-v4.0.0.zip" download="trisha-voice-typing-extension-v4.0.0.zip">Download v4.0.0 .zip</a>
+      <a href="./downloads/trisha-voice-typing-extension-v4.0.1.zip" download="trisha-voice-typing-extension-v4.0.1.zip">Download v4.0.1 .zip</a>
       <a href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension" target="_blank" rel="noopener">Source Code</a>
       <a href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases" target="_blank" rel="noopener">All Releases</a>
     </div>
