@@ -376,33 +376,24 @@
     const dt = new DataTransfer();
     dt.setData("text/plain", formatted);
 
-    // 2) CRD's paste handler reads the local clipboard and forwards it to the
-    //    host, which sets the REMOTE clipboard and pastes into the remote app.
+    // 2) CRD's paste handler reads the local clipboard (or this event's
+    //    clipboardData) and forwards it to the host, which sets the REMOTE
+    //    clipboard and pastes into the remote app.
+    //    NOTE: Never dispatch synthetic Ctrl+V keydown events here — CRD
+    //    forwards the raw 'v' key to the host, which types a stray "v".
     const pasteEvt = new ClipboardEvent("paste", {
       bubbles: true, cancelable: true, composed: true, clipboardData: dt
     });
     targetEl.dispatchEvent(pasteEvt);
-    let handled = pasteEvt.defaultPrevented;
 
-    // 3) Some CRD builds watch Ctrl+V keydown instead of the 'paste' event.
-    if (!handled) {
-      const keyOpts = {
-        key: "v", code: "KeyV", keyCode: 86, which: 86,
-        ctrlKey: true, bubbles: true, cancelable: true, composed: true
-      };
-      const keyDown = new KeyboardEvent("keydown", keyOpts);
-      targetEl.dispatchEvent(keyDown);
-      targetEl.dispatchEvent(new KeyboardEvent("keyup", keyOpts));
-      handled = keyDown.defaultPrevented;
-    }
-
-    if (handled) {
-      // CRD consumed it -> do NOT also insertText (that would duplicate text).
+    if (pasteEvt.defaultPrevented) {
+      // CRD consumed the paste -> remote clipboard + paste done;
+      // do NOT also insertText (that would duplicate the text).
       if (IS_TOP && pill) pill.flashCopied();
       return true;
     }
 
-    // CRD ignored synthetic events -> keep 100% original typing behaviour.
+    // CRD ignored the synthetic paste -> keep 100% original typing behaviour.
     return false;
   }
 
