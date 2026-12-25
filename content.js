@@ -117,6 +117,14 @@
     if (document.designMode === "on" && document.body) {
       return document.body;
     }
+
+    // Chrome Remote Desktop: the remote screen is a canvas/video (no DOM text box).
+    // Treat the session surface as a dictation target so voice dictation can run
+    // and the spoken text can be copied/forwarded to the remote PC clipboard.
+    if (IS_CRD_HOST && settings.remoteDesktopSync !== false && settings.autoCopy !== false) {
+      const surface = document.querySelector("canvas, video");
+      if (surface) return surface;
+    }
     return null;
   }
 
@@ -385,6 +393,8 @@
       bubbles: true, cancelable: true, composed: true, clipboardData: dt
     });
     targetEl.dispatchEvent(pasteEvt);
+    // Also dispatch on window/document — some CRD builds listen above the element.
+    try { document.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, composed: true, clipboardData: dt })); } catch {}
 
     if (pasteEvt.defaultPrevented) {
       // CRD consumed the paste -> remote clipboard + paste done;
@@ -393,8 +403,11 @@
       return true;
     }
 
-    // CRD ignored the synthetic paste -> keep 100% original typing behaviour.
-    return false;
+    // CRD ignored the synthetic paste. The text is already in the local clipboard
+    // (and CRD syncs local clipboard to the remote on manual paste). Flash copied
+    // so the user knows to press Ctrl+V in the remote session if needed.
+    if (IS_TOP && pill) pill.flashCopied();
+    return true;
   }
 
   function insertTextAtCursor(rawText) {
@@ -1233,19 +1246,22 @@
       }
 
       if (isFocused) {
+        const crdHint = (IS_CRD_HOST && crdSessionFrame()) ? "CRD: text clipboard par copy hoga — remote PC me Ctrl+V dabayein" : "";
         if (settings.muted) {
           updatePill("muted", "Muted", "");
         } else if (settings.engine === "gemini") {
           if (!settings.hasGeminiKey) {
             updatePill("warning", "Add Gemini API key", "Open Trisha Settings");
           } else {
-            updatePill("listening", "Listening…", "");
+            updatePill("listening", "Listening…", crdHint);
           }
         } else if (settings.globalMicReady) {
           // Global Free Mic tab handles ALL sites & tabs without duplicate recognition!
           stopWebSpeech();
-          updatePill("listening", "Listening…", "");
+          updatePill("listening", "Listening…", crdHint);
         } else {
+          // startWebSpeech() will set Listening… on start; show hint now for CRD
+          if (crdHint) updatePill("listening", "Listening…", crdHint);
           startWebSpeech();
         }
       } else {
