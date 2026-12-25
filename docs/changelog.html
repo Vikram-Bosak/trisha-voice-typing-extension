@@ -27,26 +27,26 @@
 
   <main>
     <section class="cl-hero wrap">
-      <span class="pill-badge">Release History • Complete Record (v1.0.0 → v4.0.1)</span>
+      <span class="pill-badge">Release History • Complete Record (v1.0.0 → v4.0.4)</span>
       <h1>Trisha Extension <span class="grad-text">Changelog</span></h1>
       <p class="lead">
-        हर वर्जन में कौन-सा नया फीचर जुड़ा, क्या अपडेट हुआ और कौन-सी समस्या ठीक की गई — सभी 21 रिलीज़ का पूरा इतिहास नीचे दर्ज है।
+        हर वर्जन में कौन-सा नया फीचर जुड़ा, क्या अपडेट हुआ और कौन-सी समस्या ठीक की गई — सभी 22 रिलीज़ का पूरा इतिहास नीचे दर्ज है।
       </p>
 
       <div class="cta-row">
-        <a class="btn btn-primary" href="./downloads/trisha-voice-typing-extension-v4.0.1.zip" download="trisha-voice-typing-extension-v4.0.1.zip">
-          Download Latest v4.0.1 (.zip)
+        <a class="btn btn-primary" href="./downloads/trisha-voice-typing-extension-v4.0.4.zip" download="trisha-voice-typing-extension-v4.0.4.zip">
+          Download Latest v4.0.4 (.zip)
         </a>
         <a class="btn btn-ghost" href="./index.html">← वापस Home पेज पर</a>
       </div>
 
       <div class="cl-stats">
         <div class="cl-stat">
-          <strong>21</strong>
+          <strong>22</strong>
           <span>कुल रिलीज़ (Releases)</span>
         </div>
         <div class="cl-stat">
-          <strong>v4.0.1</strong>
+          <strong>v4.0.4</strong>
           <span>लेटेस्ट वर्जन (Pure Voice)</span>
         </div>
         <div class="cl-stat">
@@ -63,18 +63,39 @@
     <section class="wrap" style="padding-bottom: 56px;">
       <div class="cl-controls">
         <div class="cl-filters" role="group" aria-label="Filter releases">
-          <button class="mode-btn active" type="button" data-filter="all">All (21)</button>
+          <button class="mode-btn active" type="button" data-filter="all">All (22)</button>
           <button class="mode-btn" type="button" data-filter="major">Major</button>
           <button class="mode-btn" type="button" data-filter="feature">Feature</button>
           <button class="mode-btn" type="button" data-filter="fix">Fix</button>
         </div>
         <input id="clSearch" class="cl-search" type="search" placeholder="वर्जन या फीचर खोजें (उदा: Gemini, firewall, copy)…" aria-label="Search changelog">
-        <span id="clCount" class="cl-count">21 में से 21 वर्जन दिख रहे हैं</span>
+        <span id="clCount" class="cl-count">22 में से 22 वर्जन दिख रहे हैं</span>
       </div>
 
       <div id="clTimeline" class="cl-timeline">
+        <!-- v4.0.4 -->
+        <article id="v4.0.4" class="cl-entry is-latest" data-type="feature fix">
+          <div class="cl-head">
+            <div class="cl-title-row">
+              <span class="cl-ver">v4.0.4</span>
+              <span class="cl-badge cl-feat">Feature • Fix • Latest</span>
+              <span class="cl-date">2026-12-25</span>
+            </div>
+          </div>
+          <h2>Chrome Remote Desktop: reliable clipboard + dictation fix</h2>
+          <ul>
+            <li><strong>Offscreen CLIPBOARD writer:</strong> अब बोला हुआ टेक्स्ट offscreen document (CLIPBOARD reason + clipboardWrite permission) से लिखा जाता है — बिना user-gesture के, इसलिए CRD पर भी local clipboard में सही से पहुँचता है और remote में Ctrl+V से पेस्ट होता है।</li>
+            <li><strong>CRD dictation activation:</strong> ancestorOrigins/referrer से CRD context पहचाना, remote canvas/session surface को dictation target माना और focus/blur पर voice बंद न होने दिया।</li>
+            <li><strong>Package:</strong> नया डाउनलोड <code>trisha-voice-typing-extension-v4.0.4.zip</code> तैयार।</li>
+          </ul>
+          <div class="cl-entry-footer">
+            <a class="cl-btn cl-btn-dl" href="./downloads/trisha-voice-typing-extension-v4.0.4.zip" download="trisha-voice-typing-extension-v4.0.4.zip">⬇ Download v4.0.4 .zip</a>
+            <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/tag/v4.0.4" target="_blank" rel="noopener">Release Notes ↗</a>
+          </div>
+        </article>
+
         <!-- v4.0.1 -->
-        <article id="v4.0.1" class="cl-entry is-latest" data-type="feature fix">
+        <article id="v4.0.1" class="cl-entry" data-type="feature fix">
           <div class="cl-head">
             <div class="cl-title-row">
               <span class="cl-ver">v4.0.1</span>
@@ -91,7 +112,7 @@
             <li><strong>Package अपडेट:</strong> नया डाउनलोड <code>trisha-voice-typing-extension-v4.0.1.zip</code>, <code>manifest.json</code>, पॉपअप/ऑप्शन्स वर्ज़न बैज, लैंडिंग पेज और चेंजलॉग सब v4.0.1 पर अपडेट।</li>
           </ul>
           <div class="cl-entry-footer">
-            <a class="cl-btn cl-btn-dl" href="./downloads/trisha-voice-typing-extension-v4.0.1.zip" download="trisha-voice-typing-extension-v4.0.1.zip">⬇ Download v4.0.1 .zip</a>
+            <a class="cl-btn cl-btn-dl" href="./downloads/trisha-voice-typing-extension-v4.0.4.zip" download="trisha-voice-typing-extension-v4.0.4.zip">⬇ Download v4.0.4 .zip</a>
             <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/tag/v4.0.1" target="_blank" rel="noopener">Release Notes ↗</a>
           </div>
         </article>
@@ -569,11 +590,11 @@
 
   <footer class="footer wrap">
     <div>
-      <strong>Trisha Voice Typing</strong> • Complete Changelog (v1.0.0 – v4.0.1)
+      <strong>Trisha Voice Typing</strong> • Complete Changelog (v1.0.0 – v4.0.4)
     </div>
     <div class="footer-links">
       <a href="./index.html">Home</a>
-      <a href="./downloads/trisha-voice-typing-extension-v4.0.1.zip" download="trisha-voice-typing-extension-v4.0.1.zip">Download v4.0.1 .zip</a>
+      <a href="./downloads/trisha-voice-typing-extension-v4.0.4.zip" download="trisha-voice-typing-extension-v4.0.4.zip">Download v4.0.4 .zip</a>
       <a href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension" target="_blank" rel="noopener">Source Code</a>
       <a href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases" target="_blank" rel="noopener">All Releases</a>
     </div>
