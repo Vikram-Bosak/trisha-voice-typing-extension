@@ -1,8 +1,8 @@
-{
+﻿{
   "manifest_version": 3,
   "name": "Trisha Voice Typing",
-  "version": "4.0.2",
-  "description": "Clean pure Voice Typing Chrome extension — always-on cursor-only typing across ALL tabs, Trisha blinking orb & 28-bar equalizer, auto-copy clipboard, zero browser control bloat.",
+  "version": "4.0.3",
+  "description": "Clean pure Voice Typing Chrome extension â€” always-on cursor-only typing across ALL tabs, Trisha blinking orb & 28-bar equalizer, auto-copy clipboard, zero browser control bloat.",
   "permissions": [
     "storage",
     "offscreen",
@@ -63,3 +63,4 @@
     }
   }
 }
+
