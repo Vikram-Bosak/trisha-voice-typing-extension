@@ -94,13 +94,14 @@ function scheduleSessionCopy(tabId, chunk, immediate = false) {
     if (!full) return;
     saveClip(full);
     if (settings.autoCopy !== false && typeof tabId === "number") {
-      // On Chrome Remote Desktop the content script already copied + synced the exact
-      // formatted text to the remote clipboard, so skip the redundant local re-copy.
-      sendToTopFrame(tabId, {
-        type: "trisha:copyText",
-        text: full,
-        auto: true,
-        skipCrd: settings.remoteDesktopSync !== false
+      // Write via offscreen CLIPBOARD context (works even without a user gesture,
+      // including on Chrome Remote Desktop) and only flash in the content script.
+      writeClipboardReliable(full).then((ok) => {
+        if (!ok) {
+          sendToTopFrame(tabId, { type: "trisha:copyText", text: full, auto: true });
+        } else {
+          sendToTopFrame(tabId, { type: "trisha:copyFlash", auto: true });
+        }
       });
     }
   };
@@ -159,6 +160,18 @@ async function injectIntoExistingTabs() {
   } catch {}
 }
 
+// ---------- Reliable Clipboard Writer (Offscreen CLIPBOARD permission) ----------
+async function writeClipboardReliable(text) {
+  const clean = String(text || "").trim();
+  if (!clean) return false;
+  try {
+    await ensureOffscreen();
+    const ok = await chrome.runtime.sendMessage({ type: "offscreen:copy", text: clean });
+    if (ok && ok.ok) return true;
+  } catch {}
+  return false;
+}
+
 // ---------- Offscreen (Gemini Mode) ----------
 async function hasOffscreen() {
   if (chrome.runtime.getContexts) {
@@ -179,8 +192,8 @@ async function ensureOffscreen() {
   }
   creatingOffscreen = chrome.offscreen.createDocument({
     url: OFFSCREEN_URL,
-    reasons: ["USER_MEDIA"],
-    justification: "Keep a single microphone stream open for real-time voice typing only while a typing box is focused."
+    reasons: ["USER_MEDIA", "CLIPBOARD"],
+    justification: "Keep a single microphone stream open for real-time voice typing and write dictated text to the clipboard reliably (including Chrome Remote Desktop)."
   });
   try {
     await creatingOffscreen;
@@ -436,6 +449,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         clipHistory
       });
     });
+    return true;
+  }
+
+  if (msg.type === "trisha:writeClipboard" && msg.text) {
+    writeClipboardReliable(msg.text).then((ok) => sendResponse({ ok }));
     return true;
   }
 

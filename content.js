@@ -398,8 +398,13 @@
     } catch {}
     lastSpokenText = formatted;
 
-    // 1) Same auto-copy as everywhere else -> local OS clipboard
-    await copyTextToClipboard(formatted);
+    // 1) Reliable clipboard write via offscreen CLIPBOARD context (no user gesture needed)
+    let copied = false;
+    try {
+      const res = await chrome.runtime.sendMessage({ type: "trisha:writeClipboard", text: formatted });
+      copied = Boolean(res && res.ok);
+    } catch {}
+    if (!copied) await copyTextToClipboard(formatted);
 
     if (!crdSessionFrame()) return false;
 
@@ -675,7 +680,12 @@
           } catch {}
         }
         if (!textToCopy) return;
-        const ok = await copyTextToClipboard(textToCopy);
+        let ok = false;
+        try {
+          const r = await chrome.runtime.sendMessage({ type: "trisha:writeClipboard", text: textToCopy });
+          ok = Boolean(r && r.ok);
+        } catch {}
+        if (!ok) ok = await copyTextToClipboard(textToCopy);
         if (ok) {
           chrome.runtime.sendMessage({ type: "trisha:recordClip", text: textToCopy, immediate: true }).catch(() => {});
           flashCopied();
@@ -1222,7 +1232,7 @@
   // 5. Focus Lifecycle Sync
   // =========================================================================
   function forceIdleNow() {
-    suppressedUntilUserAction = true;
+    suppressedUntilUserAction = !crdSessionFrame();
     lastFocusedState = false;
     activeEditable = null;
     clearTimeout(recRestartTimer);
@@ -1364,6 +1374,10 @@
       copyTextToClipboard(lastSpokenText).then((ok) => {
         if (ok && pill) pill.flashCopied();
       });
+    }
+
+    if (msg.type === "trisha:copyFlash" && IS_TOP && pill) {
+      pill.flashCopied();
     }
 
     if (msg.type === "trisha:level" && IS_TOP && pill) {

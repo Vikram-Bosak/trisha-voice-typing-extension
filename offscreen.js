@@ -605,6 +605,21 @@ chrome.runtime.onMessage.addListener((msg) => {
       resetVad();
     }
   }
+
+  // Reliable clipboard write with clipboardWrite permission (no user gesture needed).
+  // Content scripts on Chrome Remote Desktop cannot write the OS clipboard without
+  // a trusted user gesture; an offscreen document with the CLIPBOARD reason can.
+  if (msg.type === "offscreen:copy") {
+    const text = String(msg.text || "");
+    if (!text) {
+      sendResponse({ ok: false });
+      return false;
+    }
+    navigator.clipboard.writeText(text)
+      .then(() => sendResponse({ ok: true }))
+      .catch(() => sendResponse({ ok: false }));
+    return true;
+  }
 });
 
 // Handshake so background immediately sends latest config once offscreen listener is ready
