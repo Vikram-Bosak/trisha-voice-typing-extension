@@ -9,7 +9,22 @@
   window.__trishaVoiceTypingLoaded = true;
 
   const IS_TOP = window === window.top;
-  const IS_CRD_HOST = /^remotedesktop\.google\.com$/i.test(location.hostname);
+  function isCrdContext() {
+    if (/^remotedesktop\.google\.com$/i.test(location.hostname)) return true;
+    try {
+      const origins = window.location.ancestorOrigins;
+      if (origins) {
+        for (let i = 0; i < origins.length; i++) {
+          if (/^https:\/\/remotedesktop\.google\.com(?:\/|$)/i.test(origins[i])) return true;
+        }
+      }
+    } catch {}
+    try {
+      if (document.referrer && /^https:\/\/remotedesktop\.google\.com(?:\/|$)/i.test(document.referrer)) return true;
+    } catch {}
+    return false;
+  }
+  const IS_CRD_HOST = isCrdContext();
   const ALLOWED_INPUT_TYPES = new Set(["", "text", "search", "email", "url", "tel", "number"]);
   const BLOCKED_AUTOCOMPLETE = /(?:password|cc-number|cc-csc|cc-exp|one-time-code)/i;
 
@@ -82,7 +97,8 @@
 
   function getEditableTarget() {
     if (document.visibilityState !== "visible") return null;
-    if (!document.hasFocus()) return null;
+    const crdMode = crdSessionFrame();
+    if (!document.hasFocus() && !crdMode) return null;
     const el = deepActiveElement();
     if (!el) return null;
 
@@ -121,8 +137,8 @@
     // Chrome Remote Desktop: the remote screen is a canvas/video (no DOM text box).
     // Treat the session surface as a dictation target so voice dictation can run
     // and the spoken text can be copied/forwarded to the remote PC clipboard.
-    if (IS_CRD_HOST && settings.remoteDesktopSync !== false && settings.autoCopy !== false) {
-      const surface = document.querySelector("canvas, video");
+    if (crdSessionFrame()) {
+      const surface = document.querySelector("canvas, video, iframe, embed, object") || document.body || document.documentElement;
       if (surface) return surface;
     }
     return null;
@@ -359,7 +375,11 @@
   function crdSessionFrame() {
     if (!IS_CRD_HOST || settings.remoteDesktopSync === false || settings.autoCopy === false) return false;
     // Only the frame rendering the remote desktop surface acts (no double paste).
-    return Boolean(document.querySelector("canvas, video"));
+    // Accept common CRD surfaces (canvas/video/iframe) and fall back to any frame
+    // inside remotedesktop.google.com so dictation still runs.
+    if (document.querySelector("canvas, video, iframe, embed, object")) return true;
+    if (/^remotedesktop\.google\.com$/i.test(location.hostname)) return true;
+    return false;
   }
 
   function crdEventTarget() {
@@ -371,7 +391,9 @@
     if (!formatted) return false;
     try {
       const editable = getEditableTarget() || activeEditable;
-      if (editable) formatted = formatForInsert(editable, rawText) || formatted;
+      if (editable && editable.tagName !== "CANVAS" && editable.tagName !== "VIDEO" && editable.tagName !== "IFRAME" && editable.tagName !== "EMBED" && editable.tagName !== "OBJECT") {
+        formatted = formatForInsert(editable, rawText) || formatted;
+      }
     } catch {}
     lastSpokenText = formatted;
 
@@ -389,33 +411,29 @@
     //    clipboard and pastes into the remote app.
     //    NOTE: Never dispatch synthetic Ctrl+V keydown events here — CRD
     //    forwards the raw 'v' key to the host, which types a stray "v".
+    let prevented = false;
     const pasteEvt = new ClipboardEvent("paste", {
       bubbles: true, cancelable: true, composed: true, clipboardData: dt
     });
-    targetEl.dispatchEvent(pasteEvt);
+    try { prevented = !targetEl.dispatchEvent(pasteEvt) || pasteEvt.defaultPrevented; } catch {}
     // Also dispatch on window/document — some CRD builds listen above the element.
-    try { document.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, composed: true, clipboardData: dt })); } catch {}
+    try {
+      const docEvt = new ClipboardEvent("paste", { bubbles: true, cancelable: true, composed: true, clipboardData: dt });
+      document.dispatchEvent(docEvt);
+      prevented = prevented || docEvt.defaultPrevented;
+    } catch {}
 
-    if (pasteEvt.defaultPrevented) {
-      // CRD consumed the paste -> remote clipboard + paste done;
-      // do NOT also insertText (that would duplicate the text).
-      if (IS_TOP && pill) pill.flashCopied();
-      return true;
-    }
-
-    // CRD ignored the synthetic paste. The text is already in the local clipboard
-    // (and CRD syncs local clipboard to the remote on manual paste). Flash copied
-    // so the user knows to press Ctrl+V in the remote session if needed.
+    // CRD: local clipboard is ready. Some builds auto-sync/paste; others need
+    // a manual Ctrl+V in the remote session. We mark as handled so we never
+    // inject stray DOM text into CRD's own UI.
     if (IS_TOP && pill) pill.flashCopied();
     return true;
   }
 
   function insertTextAtCursor(rawText) {
     if (IS_CRD_HOST && settings.remoteDesktopSync !== false && settings.autoCopy !== false) {
-      crdDeliverSpoken(rawText).then((handled) => {
-        if (!handled) insertTextAtCursorDom(rawText);
-      }).catch(() => insertTextAtCursorDom(rawText));
-      return true;
+      crdDeliverSpoken(rawText).catch(() => {});
+      return true; // CRD: never fall back to DOM insertion (would type into CRD UI/canvas)
     }
     return insertTextAtCursorDom(rawText);
   }
@@ -1338,9 +1356,6 @@
     }
 
     if (msg.type === "trisha:copyText" && IS_TOP && msg.text) {
-      // On Chrome Remote Desktop, crdDeliverSpoken() already copied + synced the
-      // exact formatted text; avoid overwriting the local clipboard with raw text.
-      if (IS_CRD_HOST && msg.skipCrd && settings.remoteDesktopSync !== false) return;
       lastSpokenText = msg.text.trim();
       copyTextToClipboard(lastSpokenText).then((ok) => {
         if (ok && pill) pill.flashCopied();
