@@ -1040,11 +1040,13 @@
   async function startLocalEqualizer() {
     // Never open a hardware mic stream in a hidden/unfocused tab or when Global Mic tab owns it!
     if (wsMicStream || settings.globalMicReady || settings.engine !== "webspeech") return;
-    if (document.hidden || !document.hasFocus() || !getEditableTarget()) return;
+    const crdMode = crdSessionFrame();
+    if (document.hidden || (!document.hasFocus() && !crdMode) || !getEditableTarget()) return;
     try {
       wsMicStream = await navigator.mediaDevices.getUserMedia({ audio: true });
       // Double-check after async permission wait: release immediately if tab lost focus!
-      if (!recActive || document.hidden || !document.hasFocus() || !getEditableTarget() || settings.muted || !settings.enabled) {
+      const crdNow = crdSessionFrame();
+      if (!recActive || document.hidden || (!document.hasFocus() && !crdNow) || !getEditableTarget() || settings.muted || !settings.enabled) {
         stopLocalEqualizer();
         return;
       }
@@ -1056,7 +1058,8 @@
       src.connect(wsAnalyser);
 
       const pump = () => {
-        if (!wsAnalyser || !recActive || document.hidden || !document.hasFocus()) {
+        const crdPump = crdSessionFrame();
+        if (!wsAnalyser || !recActive || document.hidden || (!document.hasFocus() && !crdPump)) {
           stopLocalEqualizer();
           return;
         }
@@ -1073,7 +1076,7 @@
         const rms = Math.sqrt(sum / wsDataArr.length);
         const lvl = Math.min(1, rms * 5.2);
         updateLevel(lvl);
-        if (recActive && !document.hidden && document.hasFocus()) {
+        if (recActive && !document.hidden && (document.hasFocus() || crdPump)) {
           requestAnimationFrame(pump);
         } else {
           stopLocalEqualizer();
