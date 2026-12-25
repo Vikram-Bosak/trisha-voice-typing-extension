@@ -373,12 +373,13 @@
   //     All other websites keep the exact original behaviour.
   // =========================================================================
   function crdSessionFrame() {
-    if (!IS_CRD_HOST || settings.remoteDesktopSync === false || settings.autoCopy === false) return false;
-    // Only the frame rendering the remote desktop surface acts (no double paste).
+    if (!IS_CRD_HOST || settings.autoCopy === false) return false;
     // Accept common CRD surfaces (canvas/video/iframe) and fall back to any frame
-    // inside remotedesktop.google.com so dictation still runs.
+    // inside a CRD context so dictation still runs.
     if (document.querySelector("canvas, video, iframe, embed, object")) return true;
     if (/^remotedesktop\.google\.com$/i.test(location.hostname)) return true;
+    // If we're inside a CRD ancestor context, treat as CRD-capable.
+    if (IS_CRD_HOST) return true;
     return false;
   }
 
