@@ -194,7 +194,7 @@
       <div class="section-head">
         <span class="eyebrow">Windows 11 Hybrid Helper • v4.2.0</span>
         <h2>सभी Chrome प्रोफाइल और Windows ऐप्स में ऑटो-पेस्ट</h2>
-        <p>Word, Notepad, WhatsApp Desktop और सभी Chrome प्रोफाइल में सीधे Ctrl+V ऑटो-पेस्ट चलाने के लिए Windows 11 Helper डाउनलोड करें।</p>
+        <p>Word, Notepad, WhatsApp Desktop और सभी Chrome प्रोफाइल में सीधे Ctrl+V ऑटो-पेस्ट चलाने के लिए Windows 11 Helper डाउनलोड करें और चलाएँ।</p>
       </div>
       <div class="cta-row">
         <a class="btn btn-primary" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/latest/download/TrishaVoiceHelper.exe">
@@ -203,6 +203,26 @@
         <a class="btn btn-ghost" href="./downloads/windows-helper.zip" download="windows-helper.zip">
           Download windows-helper (.zip)
         </a>
+      </div>
+
+      <div class="demo-box" style="margin-top: 22px;">
+        <div class="demo-status-row" style="margin-bottom: 12px; margin-top: 0;">
+          <span id="winHelperBadge" class="status-chip">Windows Helper: Checking…</span>
+          <span class="demo-tip">TrishaVoiceHelper.exe चलाएँ, फिर नीचे Voice Typing चालू करके किसी भी Windows ऐप में क्लिक करें।</span>
+        </div>
+        <div class="cta-row" style="margin-bottom: 12px;">
+          <select id="winHelperLang" style="background:#0f172a;color:#f8fafc;border:1px solid #334155;border-radius:10px;padding:10px 12px;font-size:14px;">
+            <option value="hi-IN">Hindi (hi-IN)</option>
+            <option value="en-IN">English India (en-IN)</option>
+            <option value="en-US">English US (en-US)</option>
+          </select>
+          <button id="winHelperToggleBtn" class="btn btn-primary" type="button">Start Windows 11 Voice Typing</button>
+          <label style="display:flex;align-items:center;gap:8px;font-size:14px;color:#cbd5e1;">
+            <input type="checkbox" id="winHelperAutoPaste" checked>
+            Auto-Paste (Ctrl+V) in active Windows app
+          </label>
+        </div>
+        <textarea id="winHelperOutput" rows="3" placeholder="यहाँ बोला गया टेक्स्ट दिखेगा और अपने-आप आपके सक्रिय Windows ऐप (Notepad, Word, WhatsApp...) में पेस्ट होगा…"></textarea>
       </div>
     </section>
 

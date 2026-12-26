@@ -227,3 +227,114 @@ window.addEventListener("appinstalled", () => {
   deferredInstallPrompt = null;
   if (installAppBtn) installAppBtn.hidden = true;
 });
+
+// Windows 11 Hybrid Helper Live Bridge (PWA / Web App)
+const WINDOWS_HELPER_URL = "http://127.0.0.1:5678";
+const winHelperBadge = document.getElementById("winHelperBadge");
+const winHelperToggleBtn = document.getElementById("winHelperToggleBtn");
+const winHelperLang = document.getElementById("winHelperLang");
+const winHelperAutoPaste = document.getElementById("winHelperAutoPaste");
+const winHelperOutput = document.getElementById("winHelperOutput");
+
+async function checkWindowsHelper() {
+  try {
+    const res = await fetch(`${WINDOWS_HELPER_URL}/ping`);
+    const data = await res.json();
+    const ok = Boolean(data && data.ok);
+    if (winHelperBadge) {
+      winHelperBadge.textContent = ok
+        ? `Windows Helper: Connected ✓ (v${data.version || "4.2.0"})`
+        : "Windows Helper: Not Connected (Run TrishaVoiceHelper.exe)";
+      winHelperBadge.classList.toggle("active", ok);
+    }
+    return ok;
+  } catch {
+    if (winHelperBadge) {
+      winHelperBadge.textContent = "Windows Helper: Not Connected (Run TrishaVoiceHelper.exe)";
+      winHelperBadge.classList.remove("active");
+    }
+    return false;
+  }
+}
+
+async function sendToWindowsHelper(text, autoPaste = true) {
+  if (!text || !text.trim()) return false;
+  try {
+    const res = await fetch(`${WINDOWS_HELPER_URL}/paste`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, autoPaste }),
+    });
+    const data = await res.json();
+    return Boolean(data && data.ok);
+  } catch {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text).catch(() => {});
+    }
+    return false;
+  }
+}
+
+if (winHelperBadge) {
+  checkWindowsHelper();
+  setInterval(checkWindowsHelper, 4000);
+}
+
+if (winHelperToggleBtn) {
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let winRec = null;
+  let winListening = false;
+
+  winHelperToggleBtn.addEventListener("click", () => {
+    if (!SpeechRecognition) {
+      alert("Please open this page in Google Chrome or Microsoft Edge.");
+      return;
+    }
+
+    if (winListening) {
+      winListening = false;
+      try { winRec.stop(); } catch {}
+      winHelperToggleBtn.textContent = "Start Windows 11 Voice Typing";
+      setMode("idle");
+      return;
+    }
+
+    winRec = new SpeechRecognition();
+    winRec.lang = winHelperLang ? winHelperLang.value : "hi-IN";
+    winRec.continuous = true;
+    winRec.interimResults = false;
+
+    winRec.onresult = async (event) => {
+      const last = event.results[event.results.length - 1];
+      if (last && last.isFinal) {
+        const text = last[0].transcript.trim();
+        if (!text) return;
+        if (winHelperOutput) {
+          winHelperOutput.value += (winHelperOutput.value ? " " : "") + text;
+        }
+        setMode("typing");
+        await sendToWindowsHelper(`${text} `, winHelperAutoPaste ? winHelperAutoPaste.checked : true);
+        if (winListening) setMode("listening");
+      }
+    };
+
+    winRec.onerror = (ev) => {
+      if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
+        winListening = false;
+        winHelperToggleBtn.textContent = "Start Windows 11 Voice Typing";
+        alert("Microphone permission denied. Please allow microphone access in Chrome/Edge.");
+      }
+    };
+
+    winRec.onend = () => {
+      if (winListening) {
+        try { winRec.start(); } catch {}
+      }
+    };
+
+    winListening = true;
+    winRec.start();
+    winHelperToggleBtn.textContent = "Stop Voice Typing";
+    setMode("listening");
+  });
+}

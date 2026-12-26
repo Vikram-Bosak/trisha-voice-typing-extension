@@ -20,7 +20,8 @@ const DEFAULTS = {
   customVocab: "",
   autoCopy: true,
   copyMode: "session", // "session" (copy full burst when you pause/stop) | "phrase" (copy each finalized chunk)
-  remoteDesktopSync: true // Chrome Remote Desktop-only: forward auto-copy to the remote PC's clipboard
+  remoteDesktopSync: true, // Chrome Remote Desktop-only: forward auto-copy to the remote PC's clipboard
+  windowsHelperMode: true // Windows 11 Hybrid Helper: keep Global Mic / Gemini active outside Chrome and auto-paste via http://127.0.0.1:5678/paste
 };
 
 const OFFSCREEN_URL = "offscreen.html";
@@ -71,6 +72,27 @@ let lastCopiedText = "";
 let clipHistory = [];
 let sessionCopyBuffer = "";
 let sessionCopyTimer = null;
+let windowsHelperConnected = false;
+
+function isAnywhereFocusActive() {
+  return Boolean(focusedTarget) || (windowsHelperConnected && settings.windowsHelperMode !== false);
+}
+
+async function refreshWindowsHelperStatus() {
+  const prev = windowsHelperConnected;
+  windowsHelperConnected = await checkWindowsHelper();
+  if (prev !== windowsHelperConnected) {
+    notifyFocusToEngines(Boolean(focusedTarget));
+    syncGlobalMic();
+  }
+  return windowsHelperConnected;
+}
+
+setInterval(() => {
+  if (settings.enabled && !settings.muted && settings.windowsHelperMode !== false) {
+    refreshWindowsHelperStatus();
+  }
+}, 5000);
 
 async function loadSettings() {
   const stored = await chrome.storage.local.get([...Object.keys(DEFAULTS), "lastCopiedText", "clipHistory"]);
@@ -271,7 +293,7 @@ async function syncOffscreen() {
         model: settings.geminiModel || "auto",
         endSilenceMs: settings.endSilenceMs || 700,
         ambientLevel: Boolean(settings.ambientLevel),
-        focusActive: Boolean(focusedTarget)
+        focusActive: isAnywhereFocusActive()
       }
     }).catch(() => {});
   } catch (e) {
@@ -286,7 +308,7 @@ function globalConfigPayload() {
     muted: settings.muted,
     language: settings.language,
     engine: settings.engine,
-    focusActive: Boolean(focusedTarget)
+    focusActive: isAnywhereFocusActive()
   };
 }
 
@@ -357,9 +379,10 @@ async function broadcastToAllTabs(msg) {
 }
 
 function notifyFocusToEngines(active) {
-  chrome.runtime.sendMessage({ type: "offscreen:focus", active }).catch(() => {});
+  const effectiveActive = Boolean(active) || (windowsHelperConnected && settings.windowsHelperMode !== false);
+  chrome.runtime.sendMessage({ type: "offscreen:focus", active: effectiveActive }).catch(() => {});
   if (globalMicTabId != null) {
-    chrome.tabs.sendMessage(globalMicTabId, { type: "global:focus", active }).catch(() => {});
+    chrome.tabs.sendMessage(globalMicTabId, { type: "global:focus", active: effectiveActive }).catch(() => {});
   }
 }
 
@@ -392,11 +415,20 @@ async function forceIdleOtherTabs(activeTabId, activeFrameId) {
 }
 
 function deliverFinalText(text) {
-  if (!focusedTarget || !settings.enabled || settings.muted || !text) return;
+  if (!settings.enabled || settings.muted || !text) return;
+  if (!focusedTarget) {
+    // Outside Chrome (e.g. Notepad, Word, WhatsApp Desktop, another Chrome profile):
+    // Forward directly to Windows 11 Helper for Ctrl+V auto-paste at the active cursor!
+    if (settings.windowsHelperMode !== false) {
+      const outText = settings.autoSpace !== false ? `${text.trim()} ` : text.trim();
+      saveClip(text);
+      sendToWindowsHelper(outText, true);
+    }
+    return;
+  }
   const target = focusedTarget;
   sendToTarget(target, { type: "trisha:insertText", text });
   scheduleSessionCopy(target.tabId, text, false);
-  sendToWindowsHelper(text, true);
   sendToTopFrame(target.tabId, {
     type: "trisha:pillState",
     mode: "typing",
@@ -497,7 +529,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return true;
     }
     scheduleSessionCopy(tabId, msg.text, false);
-    sendToWindowsHelper(msg.text, true);
     sendResponse({ ok: true });
     return false;
   }
@@ -664,7 +695,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         model: settings.geminiModel || "auto",
         endSilenceMs: settings.endSilenceMs || 700,
         ambientLevel: Boolean(settings.ambientLevel),
-        focusActive: Boolean(focusedTarget)
+        focusActive: isAnywhereFocusActive()
       }
     });
     return false;
@@ -766,4 +797,7 @@ chrome.runtime.onStartup.addListener(() => {
   });
 });
 
-loadSettings().then(syncOffscreen);
+loadSettings().then(() => {
+  syncOffscreen();
+  refreshWindowsHelperStatus();
+});
