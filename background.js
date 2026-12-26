@@ -26,6 +26,38 @@ const DEFAULTS = {
 const OFFSCREEN_URL = "offscreen.html";
 const ENGINE_URL = chrome.runtime.getURL("engine.html");
 const MAX_CLIP_HISTORY = 10;
+const WINDOWS_HELPER_URL = "http://127.0.0.1:5678";
+
+async function checkWindowsHelper() {
+  try {
+    const res = await fetch(`${WINDOWS_HELPER_URL}/ping`);
+    const data = await res.json();
+    return Boolean(data && data.ok);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Sends recognized text to the local Windows Helper, which copies it
+ * to the Windows clipboard and presses Ctrl+V in the active window.
+ */
+async function sendToWindowsHelper(text, autoPaste = true) {
+  if (!text || !text.trim()) return false;
+  try {
+    const res = await fetch(`${WINDOWS_HELPER_URL}/paste`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, autoPaste }),
+    });
+    const data = await res.json();
+    return Boolean(data && data.ok);
+  } catch {
+    // Fallback: copy to clipboard inside browser if helper is not running
+    await writeClipboardReliable(text);
+    return false;
+  }
+}
 
 let settings = { ...DEFAULTS };
 let focusedTarget = null; // { tabId, frameId }
@@ -364,6 +396,7 @@ function deliverFinalText(text) {
   const target = focusedTarget;
   sendToTarget(target, { type: "trisha:insertText", text });
   scheduleSessionCopy(target.tabId, text, false);
+  sendToWindowsHelper(text, true);
   sendToTopFrame(target.tabId, {
     type: "trisha:pillState",
     mode: "typing",
@@ -464,6 +497,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return true;
     }
     scheduleSessionCopy(tabId, msg.text, false);
+    sendToWindowsHelper(msg.text, true);
     sendResponse({ ok: true });
     return false;
   }

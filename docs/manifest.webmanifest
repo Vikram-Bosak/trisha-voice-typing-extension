@@ -1,0 +1,24 @@
+{
+  "name": "Trisha Voice Typing",
+  "short_name": "Trisha Voice",
+  "description": "Always-on real-time voice typing with Trisha's blinking orb, 28-bar equalizer, and Windows 11 Hybrid Auto-Paste Helper.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#2563eb",
+  "icons": [
+    {
+      "src": "./assets/icon192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/icon512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

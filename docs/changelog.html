@@ -27,27 +27,27 @@
 
   <main>
     <section class="cl-hero wrap">
-      <span class="pill-badge">Release History • Complete Record (v1.0.0 → v4.0.4)</span>
+      <span class="pill-badge">Release History • Complete Record (v1.0.0 → v4.2.0)</span>
       <h1>Trisha Extension <span class="grad-text">Changelog</span></h1>
       <p class="lead">
-        हर वर्जन में कौन-सा नया फीचर जुड़ा, क्या अपडेट हुआ और कौन-सी समस्या ठीक की गई — सभी 22 रिलीज़ का पूरा इतिहास नीचे दर्ज है।
+        हर वर्जन में कौन-सा नया फीचर जुड़ा, क्या अपडेट हुआ और कौन-सी समस्या ठीक की गई — सभी 24 रिलीज़ का पूरा इतिहास नीचे दर्ज है।
       </p>
 
       <div class="cta-row">
-        <a class="btn btn-primary" href="./downloads/trisha-voice-typing-extension-v4.0.4.zip" download="trisha-voice-typing-extension-v4.0.4.zip">
-          Download Latest v4.0.4 (.zip)
+        <a class="btn btn-primary" href="./downloads/trisha-voice-typing-extension-v4.2.0.zip" download="trisha-voice-typing-extension-v4.2.0.zip">
+          Download Latest v4.2.0 (.zip)
         </a>
         <a class="btn btn-ghost" href="./index.html">← वापस Home पेज पर</a>
       </div>
 
       <div class="cl-stats">
         <div class="cl-stat">
-          <strong>22</strong>
+          <strong>24</strong>
           <span>कुल रिलीज़ (Releases)</span>
         </div>
         <div class="cl-stat">
-          <strong>v4.0.4</strong>
-          <span>लेटेस्ट वर्जन (Pure Voice)</span>
+          <strong>v4.2.0</strong>
+          <span>लेटेस्ट वर्जन (Hybrid + PWA)</span>
         </div>
         <div class="cl-stat">
           <strong>5 Perms</strong>
@@ -63,22 +63,59 @@
     <section class="wrap" style="padding-bottom: 56px;">
       <div class="cl-controls">
         <div class="cl-filters" role="group" aria-label="Filter releases">
-          <button class="mode-btn active" type="button" data-filter="all">All (22)</button>
+          <button class="mode-btn active" type="button" data-filter="all">All (24)</button>
           <button class="mode-btn" type="button" data-filter="major">Major</button>
           <button class="mode-btn" type="button" data-filter="feature">Feature</button>
           <button class="mode-btn" type="button" data-filter="fix">Fix</button>
         </div>
         <input id="clSearch" class="cl-search" type="search" placeholder="वर्जन या फीचर खोजें (उदा: Gemini, firewall, copy)…" aria-label="Search changelog">
-        <span id="clCount" class="cl-count">22 में से 22 वर्जन दिख रहे हैं</span>
+        <span id="clCount" class="cl-count">24 में से 24 वर्जन दिख रहे हैं</span>
       </div>
 
       <div id="clTimeline" class="cl-timeline">
+        <!-- v4.2.0 -->
+        <article id="v4.2.0" class="cl-entry is-latest" data-type="major feature">
+          <div class="cl-head">
+            <div class="cl-title-row">
+              <span class="cl-ver">v4.2.0</span>
+              <span class="cl-badge cl-feat">Hybrid Windows 11 • Latest</span>
+              <span class="cl-date">2026-12-26</span>
+            </div>
+          </div>
+          <h2>Windows 11 Hybrid Auto-Paste Helper (.exe)</h2>
+          <ul>
+            <li><strong>Windows 11 Helper:</strong> <code>windows-helper/helper.py</code>, <code>start_helper.bat</code> और <code>build_exe.bat</code> जोड़ा गया — सभी Chrome प्रोफाइल और Windows ऐप्स (Word, Notepad, WhatsApp) में <code>http://127.0.0.1:5678/paste</code> के ज़रिए Unicode Ctrl+V ऑटो-पेस्ट।</li>
+            <li><strong>Extension Bridge:</strong> <code>background.js</code> में <code>checkWindowsHelper()</code> और <code>sendToWindowsHelper()</code> जोड़ा गया।</li>
+            <li><strong>Auto-Build Workflow:</strong> GitHub Actions (<code>.github/workflows/build-helper.yml</code>) से <code>TrishaVoiceHelper.exe</code> अपने-आप बिल्ड होकर GitHub Release में अपलोड होता है।</li>
+          </ul>
+          <div class="cl-entry-footer">
+            <a class="cl-btn cl-btn-dl" href="./downloads/trisha-voice-typing-extension-v4.2.0.zip" download="trisha-voice-typing-extension-v4.2.0.zip">⬇ Download v4.2.0 .zip</a>
+            <a class="cl-btn" href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases/latest/download/TrishaVoiceHelper.exe">⬇ Download TrishaVoiceHelper.exe</a>
+          </div>
+        </article>
+
+        <!-- v4.1.0 -->
+        <article id="v4.1.0" class="cl-entry" data-type="feature">
+          <div class="cl-head">
+            <div class="cl-title-row">
+              <span class="cl-ver">v4.1.0</span>
+              <span class="cl-badge cl-feat">PWA Support</span>
+              <span class="cl-date">2026-12-26</span>
+            </div>
+          </div>
+          <h2>Installable Web App (PWA) Support</h2>
+          <ul>
+            <li><strong>PWA Manifest &amp; Service Worker:</strong> <code>docs/manifest.webmanifest</code>, <code>docs/sw.js</code> और <code>192x192</code> / <code>512x512</code> PNG आइकन जोड़े गए ताकि Windows 11 Chrome व Edge में "Install App" बटन दिखे।</li>
+            <li><strong>UTF-8 Encoding Fix:</strong> <code>options.html</code> और <code>manifest.json</code> का हिंदी व पंक्चुएशन UTF-8 एन्कोडिंग ठीक किया गया।</li>
+          </ul>
+        </article>
+
         <!-- v4.0.4 -->
-        <article id="v4.0.4" class="cl-entry is-latest" data-type="feature fix">
+        <article id="v4.0.4" class="cl-entry" data-type="feature fix">
           <div class="cl-head">
             <div class="cl-title-row">
               <span class="cl-ver">v4.0.4</span>
-              <span class="cl-badge cl-feat">Feature • Fix • Latest</span>
+              <span class="cl-badge cl-feat">Feature • Fix</span>
               <span class="cl-date">2026-12-25</span>
             </div>
           </div>
@@ -590,11 +627,11 @@
 
   <footer class="footer wrap">
     <div>
-      <strong>Trisha Voice Typing</strong> • Complete Changelog (v1.0.0 – v4.0.4)
+      <strong>Trisha Voice Typing</strong> • Complete Changelog (v1.0.0 – v4.2.0)
     </div>
     <div class="footer-links">
       <a href="./index.html">Home</a>
-      <a href="./downloads/trisha-voice-typing-extension-v4.0.4.zip" download="trisha-voice-typing-extension-v4.0.4.zip">Download v4.0.4 .zip</a>
+      <a href="./downloads/trisha-voice-typing-extension-v4.2.0.zip" download="trisha-voice-typing-extension-v4.2.0.zip">Download v4.2.0 .zip</a>
       <a href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension" target="_blank" rel="noopener">Source Code</a>
       <a href="https://github.com/Vikram-Bosak/trisha-voice-typing-extension/releases" target="_blank" rel="noopener">All Releases</a>
     </div>
